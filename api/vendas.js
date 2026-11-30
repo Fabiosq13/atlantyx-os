@@ -52,7 +52,7 @@ async function pesquisarEmpresa(card) {
   if (M[chave] && Date.now() - Date.parse(M[chave].em) < 30 * 864e5) return M[chave].texto;
   if (!process.env.ANTHROPIC_API_KEY) return null;
   // v3.668: lê a página inicial do site da empresa (título e descrição) para a pesquisa partir do que a própria empresa diz de si
-  let site = ''; if (dom && !pessoal) { try { const c2 = new AbortController(), t2 = setTimeout(() => c2.abort(), 6000); const rs = await fetch('https://' + dom, { signal: c2.signal, redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AtlantyxOS/1.0)' } }).finally(() => clearTimeout(t2));
+  let site = ''; if (dom && !pessoal && /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(dom)) { try { const c2 = new AbortController(), t2 = setTimeout(() => c2.abort(), 6000); const rs = await fetch('https://' + dom, { signal: c2.signal, redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AtlantyxOS/1.0)' } }).finally(() => clearTimeout(t2));
       if (rs.ok && /text\/html/i.test(rs.headers.get('content-type') || '')) { const h = (await rs.text()).slice(0, 200000), pega = re => ((re.exec(h) || [])[1] || '').replace(/\s+/g, ' ').trim();
         site = [pega(/<title[^>]*>([^<]{3,200})<\/title>/i), pega(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']{10,400})["']/i) || pega(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']{10,400})["']/i)].filter(Boolean).join(' — ').slice(0, 600); } } catch (_) {} }
   const ctrl = new AbortController(), tm = setTimeout(() => ctrl.abort(), 35000);
