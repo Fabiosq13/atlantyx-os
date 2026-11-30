@@ -43,6 +43,9 @@ async function claude(system, content, maxTokens = 2000, ms = 55000) {
   } catch (e) { throw new Error(e.name === 'AbortError' ? 'A IA demorou demais — tente de novo' : e.message); }
   finally { clearTimeout(tm); }
 }
+// v3.670: limite efetivo de hoje por funil e canal (grade + ajuste automático). Lê as ligações da IARA de voz e o limite de e-mail do Time de Vendas
+async function _limitesHoje() { let lig = []; try { lig = await voz().ligacoesLista(); } catch (_) {} let emailBase = 20; try { emailBase = (await TV.lerCfg(_kvTV())).limites.envio_dia; } catch (_) {} return floresta().limitesHoje({ ligacoes: lig, emailBase }); }
+const _limiteEmailFunil = async funil => { try { const LH = await _limitesHoje(); return LH.ativo ? LH.funis[funil === 'wx' ? 'wx' : 'padrao'].email.efetivo : null; } catch (_) { return null; } };
 // v3.655: pesquisa da empresa do lead na web (domínio do e-mail + nome), para o e-mail sob medida. Guarda 30 dias por domínio/empresa.
 async function pesquisarEmpresa(card) {
   const em = String(card?.email || '').toLowerCase(), dom = em.includes('@') ? em.split('@')[1] : '', pessoal = /^(gmail|hotmail|outlook|yahoo|icloud|live|bol|uol|msn|terra|ig)\./i.test(dom);
@@ -953,7 +956,7 @@ async function handler(req, res) {
   if (req.method === 'GET' && req.query?.cron === 'floresta_fq') { // v3.531: diário (dias úteis, 08:30 Brasília) — libera o Frio qualificado e alerta/move qualificados parados (tudo desligado por padrão)
     try { const lib = await floresta().liberarDia({}, 'rotina'); const par = await floresta().moverParados({}, 'rotina'); let em = null; try { if ((await floresta().cfgLer()).fq_ativo) em = await floresta().semTelefoneParaEmail({ simular: false, etapas: ['frio_qualificado'] }, 'rotina'); } catch (e) { em = { erro: e.message }; } /* v3.644: quem sobrou no Frio qualificado só com e-mail vai para a Abordagem por e-mail */ let lig = null; try { lig = await floresta().avisarLigacao(); } catch (e) { lig = { ok: false, erro: e.message }; } return res.status(200).json({ success: true, liberacao: lib, parados: par, email_auto: em, ligacao_aviso: lig }); } catch (e) { return res.status(500).json({ success: false, error: e.message }); } }
   if (req.method === 'GET' && req.query?.cron === 'floresta_voz') { // v3.669: dias úteis, 10:30 e 15:00 (Brasília) — a IARA de voz liga sozinha para os mais quentes da abordagem telefônica, até o limite do dia (Floresta → Configuração; 0 desliga)
-    try { const lim = (await floresta().cfgLer()).voz_auto_dia; return res.status(200).json({ success: true, voz_auto: await voz().ligarAuto({ limite: lim }) }); } catch (e) { return res.status(200).json({ success: false, error: e.message }); } }
+    try { const C = await floresta().cfgLer(); if (C.limites_funil) { const LH = await _limitesHoje(); return res.status(200).json({ success: true, limites: LH.funis, voz_auto: await voz().ligarAuto({ porFunil: { padrao: LH.funis.padrao.voz.efetivo, wx: LH.funis.wx.voz.efetivo }, funilDe: TV.funilDoCard }) }); } return res.status(200).json({ success: true, voz_auto: await voz().ligarAuto({ limite: C.voz_auto_dia }) }); } catch (e) { return res.status(200).json({ success: false, error: e.message }); } }
   if (req.method === 'GET' && req.query?.cron === 'time_vendas') { // v3.601: dias úteis 07:30 — os agentes preparam abordagens e colocam na FILA DE APROVAÇÃO (só se o CEO ligou a rotina; nada é enviado)
     try { const kv = _kvTV(), cfg = await TV.lerCfg(kv); if (!cfg.rodar_automatico || cfg.desligar_tudo) return res.status(200).json({ success: true, pulado: 'rotina do time desligada' }); const g = await liberado('time_vendas'); if (!g.ok) return res.status(200).json({ success: true, pulado: g.motivo }); const cards = (await floresta().carregar({})).cards || []; const r = await TV.rodar({ kv, cards, claude, login: 'rotina', admin: true }); return res.status(200).json({ success: true, ...r }); } catch (e) { return res.status(500).json({ success: false, error: e.message }); } }
   if (req.method === 'GET' && req.query?.cron === 'floresta') {
@@ -1035,14 +1038,14 @@ async function handler(req, res) {
     time_enviar_email: async () => { const kvt = _kvTV(), it0 = (await TV.lerFila(kvt)).find(x => x.id === payload.id); if (!it0) throw Object.assign(new Error('Item não encontrado'), { status: 404 });
       const cards = (await floresta().carregar({})).cards || [], card = cards.find(c => String(c.id) === String(it0.card_id)); if (!card) throw Object.assign(new Error('Card não encontrado na Floresta — atualize a tela'), { status: 404 });
       const { enviarEmailLead } = await import('../lib/floresta-email.js');
-      const r = await TV.enviarEmailItem({ kv: kvt, id: payload.id, card, enviar: enviarEmailLead, login: req.sessao?.login, admin: _tvAdmin(), mapaFunil: (await cfgGet('floresta_acesso_funil')) || {} });
+      const r = await TV.enviarEmailItem({ kv: kvt, id: payload.id, card, enviar: enviarEmailLead, limiteFunil: await _limiteEmailFunil(it0.funil), login: req.sessao?.login, admin: _tvAdmin(), mapaFunil: (await cfgGet('floresta_acesso_funil')) || {} });
       try { await floresta().notaContato({ card_id: card.id, contato_id: card.contato_id, texto: '✉️ E-mail de abordagem enviado pelo Atlantyx OS (aprovado e enviado por ' + (req.sessao?.login || '—') + ')\nAssunto: ' + r.item.assunto + '\n\n' + r.item.corpo }); } catch (_) {}
       return r; },
     // v3.665: aprova com o texto da tela e envia no mesmo clique (tela de e-mails da Floresta)
     time_aprovar_enviar: async () => { const kvt = _kvTV(), it0 = (await TV.lerFila(kvt)).find(x => x.id === payload.id); if (!it0) throw Object.assign(new Error('Item não encontrado'), { status: 404 });
       const cards = (await floresta().carregar({})).cards || [], card = cards.find(c => String(c.id) === String(it0.card_id)); if (!card) throw Object.assign(new Error('Card não encontrado na Floresta — atualize a tela'), { status: 404 });
       const { enviarEmailLead } = await import('../lib/floresta-email.js');
-      const r = await TV.aprovarEnviar({ kv: kvt, id: payload.id, assunto: payload.assunto, corpo: payload.corpo, card, enviar: enviarEmailLead, login: req.sessao?.login, admin: _tvAdmin(), mapaFunil: (await cfgGet('floresta_acesso_funil')) || {} });
+      const r = await TV.aprovarEnviar({ kv: kvt, id: payload.id, assunto: payload.assunto, corpo: payload.corpo, card, enviar: enviarEmailLead, limiteFunil: await _limiteEmailFunil(it0.funil), login: req.sessao?.login, admin: _tvAdmin(), mapaFunil: (await cfgGet('floresta_acesso_funil')) || {} });
       try { await floresta().notaContato({ card_id: card.id, contato_id: card.contato_id, texto: '✉️ E-mail de abordagem enviado pelo Atlantyx OS, da caixa ' + (r.envio?.de || '') + ' (aprovado e enviado por ' + (req.sessao?.login || '—') + ')\nAssunto: ' + r.item.assunto + '\n\n' + r.item.corpo }); } catch (_) {}
       return r; },
     time_caixa_teste: async () => (await import('../lib/floresta-email.js')).testarCaixaVendas(),
@@ -1062,6 +1065,7 @@ async function handler(req, res) {
     floresta_movlog: () => floresta().movLog(payload),   // v3.557: registro dos movimentos manuais
     floresta_mover_lote: () => floresta().moverLote(payload, req.sessao?.login),   // v3.547: arrastar vários marcados
     floresta_cfg: () => floresta().cfgSalvar(payload),
+    floresta_limites: () => _limitesHoje(),   // v3.670
     floresta_nivel: () => floresta().nivelSalvar(payload, req.sessao?.login),                 // v3.531: nível do lead (calcula ou define)
     floresta_briefing_salvar: () => floresta().briefingSalvar(payload, req.sessao?.login),    // gancho público + fonte (link) / linha de setor
     floresta_qualificacao_ler: () => floresta().qualificacaoLer(payload),                     // aba Qualificação do card
