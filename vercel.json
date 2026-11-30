@@ -318,6 +318,10 @@
       "schedule": "30 11 * * 1-5"
     },
     {
+      "path": "/api/vendas?cron=email_respostas",
+      "schedule": "5,35 11-23 * * 1-5"
+    },
+    {
       "path": "/api/vendas?cron=floresta_voz",
       "schedule": "30 13 * * 1-5"
     },

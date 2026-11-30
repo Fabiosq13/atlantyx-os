@@ -43,8 +43,30 @@ async function claude(system, content, maxTokens = 2000, ms = 55000) {
   } catch (e) { throw new Error(e.name === 'AbortError' ? 'A IA demorou demais — tente de novo' : e.message); }
   finally { clearTimeout(tm); }
 }
+// v3.671: lê a caixa de vendas e trata as respostas aos e-mails de abordagem (marca o item, anota no HubSpot e encaminha ao vendedor)
+async function processarRespostasEmail() {
+  const FE = await import('../lib/floresta-email.js'), FR = await import('../lib/floresta-respostas.js'), cx = FE.caixaVendas(); if (!cx.ok) return { ok: false, erro: cx.erro };
+  const kvt = _kvTV(), K = 'vendas:time:respostas', low = x => String(x || '').trim().toLowerCase(), corte = Date.now() - 45 * 864e5;
+  const enviados = (await TV.lerFila(kvt)).filter(x => x.enviado_via === 'sistema' && x.enviado_para && Date.parse(x.enviado_em) >= corte); if (!enviados.length) return { ok: true, lidos: 0, novas: 0, aviso: 'nenhum e-mail enviado pelo sistema nos últimos 45 dias' };
+  const R = (await kvt.get(K)) || { processados: {} }; R.processados = R.processados || {};
+  const dom = cx.user.split('@')[1] || '', host = process.env.EMAIL_VENDAS_IMAP_HOST || (cx.origem === 'EMAIL_IMAP_USER' && process.env.EMAIL_IMAP_HOST) || (/gmail\.com$/i.test(dom) ? 'imap.gmail.com' : 'mail.' + dom);
+  let cxa; try { cxa = await FR.lerCaixa({ user: cx.user, pass: cx.pass, host, port: parseInt(process.env.EMAIL_VENDAS_IMAP_PORT || '993', 10), relaxado: process.env.EMAIL_SMTP_TLS_RELAXADO === '1' }); } catch (e) { return { ok: false, erro: 'Não consegui ler a caixa ' + cx.user + ' (' + host + '): ' + String(e.responseText || e.message || e).slice(0, 180) }; }
+  const out = [], mudancas = {};
+  try { const alvo = new Set(enviados.map(x => low(x.enviado_para))), cand = cxa.msgs.filter(m => !R.processados[m.id] && (alvo.has(low(m.de)) || /mailer-daemon|postmaster/i.test(m.de) || /delivery|undeliver|n[aã]o entregue|returned mail/i.test(m.assunto))).slice(0, 25);
+    for (const m of cand) m.texto = await cxa.baixar(m);
+    for (const { msg, item, tipo } of FR.casarRespostas(cand, enviados, R.processados)) { R.processados[msg.id] = 1; const trecho = FR.trechoResposta(msg.texto), reg = { em: msg.data || new Date().toISOString(), assunto: msg.assunto, trecho: tipo === 'devolvido' ? String(msg.texto || '').replace(/\s+/g, ' ').slice(0, 300) : trecho, de: msg.de };
+      mudancas[item.id] = { ...(mudancas[item.id] || {}), [tipo === 'respondeu' ? 'resposta' : tipo === 'devolvido' ? 'devolvido' : 'resposta_auto']: reg };
+      let enc = null; try { enc = await FE.encaminharResposta({ funil: item.funil, tipo, lead: { nome: item.nome, empresa: item.empresa, email: item.enviado_para }, assunto: msg.assunto, texto: reg.trecho, original: { assunto: item.assunto, corpo: item.corpo } }); } catch (e) { enc = { ok: false, erro: e.message }; }
+      if (tipo !== 'automatica') { try { await floresta().notaContato({ card_id: item.card_id, texto: (tipo === 'devolvido' ? '⚠ E-mail de abordagem DEVOLVIDO (' + item.enviado_para + '): ' : '↩ O lead RESPONDEU o e-mail de abordagem:\n') + reg.trecho }); } catch (_) {} }
+      out.push({ nome: item.nome, tipo, encaminhado: !!enc?.ok, erro_encaminhar: enc?.ok ? null : enc?.erro || null }); }
+    for (const m of cand) R.processados[m.id] = R.processados[m.id] || 1;   // candidato que não casou (ex.: anterior ao envio) não é relido
+  } finally { await cxa.fechar(); }
+  if (Object.keys(mudancas).length) { const fila = await TV.lerFila(kvt); for (const it of fila) if (mudancas[it.id]) Object.assign(it, mudancas[it.id]); await kvt.set(TV.K_FILA, fila); }   // relê a fila antes de gravar, para não apagar o que alguém fez enquanto a caixa era lida
+  const ks = Object.keys(R.processados); if (ks.length > 3000) ks.slice(0, ks.length - 3000).forEach(k => delete R.processados[k]); R.ultima = new Date().toISOString(); await kvt.set(K, R);
+  return { ok: true, caixa: cx.user, lidos: cxa.msgs.length, novas: out.length, respostas: out };
+}
 // v3.670: limite efetivo de hoje por funil e canal (grade + ajuste automático). Lê as ligações da IARA de voz e o limite de e-mail do Time de Vendas
-async function _limitesHoje() { let lig = []; try { lig = await voz().ligacoesLista(); } catch (_) {} let emailBase = 20; try { emailBase = (await TV.lerCfg(_kvTV())).limites.envio_dia; } catch (_) {} return floresta().limitesHoje({ ligacoes: lig, emailBase }); }
+async function _limitesHoje() { let lig = []; try { lig = await voz().ligacoesLista(); } catch (_) {} let emailBase = 20; try { emailBase = (await TV.lerCfg(_kvTV())).limites.envio_dia; } catch (_) {} let emails = []; try { const c21 = Date.now() - 21 * 864e5; emails = (await TV.lerFila(_kvTV())).filter(x => x.enviado_via === 'sistema' && Date.parse(x.enviado_em) >= c21).map(x => ({ funil: x.funil === 'wx' ? 'wx' : 'padrao', respondeu: !!x.resposta, devolvido: !!x.devolvido })); } catch (_) {} return floresta().limitesHoje({ ligacoes: lig, emailBase, emails }); }
 const _limiteEmailFunil = async funil => { try { const LH = await _limitesHoje(); return LH.ativo ? LH.funis[funil === 'wx' ? 'wx' : 'padrao'].email.efetivo : null; } catch (_) { return null; } };
 // v3.655: pesquisa da empresa do lead na web (domínio do e-mail + nome), para o e-mail sob medida. Guarda 30 dias por domínio/empresa.
 async function pesquisarEmpresa(card) {
@@ -955,6 +977,8 @@ async function handler(req, res) {
     try { const g = await liberado('abordagem_todo'); if (!g.ok) return res.status(200).json({ success: true, pulado: g.motivo }); const r = await floresta().abordagemTodo({ max: await opcao('abordagem_todo', 'max', 2) }); return res.status(200).json({ success: true, ...r }); } catch (e) { return res.status(500).json({ success: false, error: e.message }); } }
   if (req.method === 'GET' && req.query?.cron === 'floresta_fq') { // v3.531: diário (dias úteis, 08:30 Brasília) — libera o Frio qualificado e alerta/move qualificados parados (tudo desligado por padrão)
     try { const lib = await floresta().liberarDia({}, 'rotina'); const par = await floresta().moverParados({}, 'rotina'); let em = null; try { if ((await floresta().cfgLer()).fq_ativo) em = await floresta().semTelefoneParaEmail({ simular: false, etapas: ['frio_qualificado'] }, 'rotina'); } catch (e) { em = { erro: e.message }; } /* v3.644: quem sobrou no Frio qualificado só com e-mail vai para a Abordagem por e-mail */ let lig = null; try { lig = await floresta().avisarLigacao(); } catch (e) { lig = { ok: false, erro: e.message }; } return res.status(200).json({ success: true, liberacao: lib, parados: par, email_auto: em, ligacao_aviso: lig }); } catch (e) { return res.status(500).json({ success: false, error: e.message }); } }
+  if (req.method === 'GET' && req.query?.cron === 'email_respostas') { // v3.671: dias úteis, de 30 em 30 min (8h–20h Brasília) — lê as respostas dos e-mails de abordagem e encaminha ao vendedor
+    try { return res.status(200).json({ success: true, ...(await processarRespostasEmail()) }); } catch (e) { return res.status(200).json({ success: false, error: e.message }); } }
   if (req.method === 'GET' && req.query?.cron === 'floresta_voz') { // v3.669: dias úteis, 10:30 e 15:00 (Brasília) — a IARA de voz liga sozinha para os mais quentes da abordagem telefônica, até o limite do dia (Floresta → Configuração; 0 desliga)
     try { const C = await floresta().cfgLer(); if (C.limites_funil) { const LH = await _limitesHoje(); return res.status(200).json({ success: true, limites: LH.funis, voz_auto: await voz().ligarAuto({ porFunil: { padrao: LH.funis.padrao.voz.efetivo, wx: LH.funis.wx.voz.efetivo }, funilDe: TV.funilDoCard }) }); } return res.status(200).json({ success: true, voz_auto: await voz().ligarAuto({ limite: C.voz_auto_dia }) }); } catch (e) { return res.status(200).json({ success: false, error: e.message }); } }
   if (req.method === 'GET' && req.query?.cron === 'time_vendas') { // v3.601: dias úteis 07:30 — os agentes preparam abordagens e colocam na FILA DE APROVAÇÃO (só se o CEO ligou a rotina; nada é enviado)
@@ -1066,6 +1090,7 @@ async function handler(req, res) {
     floresta_mover_lote: () => floresta().moverLote(payload, req.sessao?.login),   // v3.547: arrastar vários marcados
     floresta_cfg: () => floresta().cfgSalvar(payload),
     floresta_limites: () => _limitesHoje(),   // v3.670
+    time_respostas_email: () => processarRespostasEmail(),   // v3.671
     floresta_nivel: () => floresta().nivelSalvar(payload, req.sessao?.login),                 // v3.531: nível do lead (calcula ou define)
     floresta_briefing_salvar: () => floresta().briefingSalvar(payload, req.sessao?.login),    // gancho público + fonte (link) / linha de setor
     floresta_qualificacao_ler: () => floresta().qualificacaoLer(payload),                     // aba Qualificação do card
@@ -1093,7 +1118,7 @@ async function handler(req, res) {
     // v3.643: marcas de abordagem (WhatsApp/voz/e-mail) e briefing dos e-mails antes do envio
     // v3.668: o nome antigo (floresta_abordagem) colidia com a ação que SALVA a abordagem no HubSpot, declarada logo abaixo — a de baixo vencia e esta nunca rodava (por isso marcas e rascunhos não apareciam)
     floresta_marcas: async () => { let saneados = 0; try { saneados = await TV.sanearEmails(_kvTV()); } catch (_) {} const fila = await TV.lerFila(_kvTV()); const email = {};
-      for (const i of fila.filter(x => x.canal === 'email' && x.card_id)) { const o = email[i.card_id] = email[i.card_id] || { itens: 0, enviado: false, pendente: 0, aprovado: 0 }; o.itens++; if (i.enviado) { o.enviado = true; o.enviado_em = i.enviado_em; } if (i.estado === 'pendente') o.pendente++; if (i.estado === 'aprovado') o.aprovado++; }
+      for (const i of fila.filter(x => x.canal === 'email' && x.card_id)) { const o = email[i.card_id] = email[i.card_id] || { itens: 0, enviado: false, pendente: 0, aprovado: 0 }; o.itens++; if (i.enviado) { o.enviado = true; o.enviado_em = i.enviado_em; } if (i.resposta) { o.respondeu = true; o.resposta_em = i.resposta.em; o.resposta_trecho = String(i.resposta.trecho || '').slice(0, 300); } if (i.devolvido) o.devolvido = true; if (i.estado === 'pendente') o.pendente++; if (i.estado === 'aprovado') o.aprovado++; }
       let v = {}; try { v = await voz().marcas(); } catch (_) {}
       return { voz: v, email, ...(await TV.enviosHoje(_kvTV())), caixa: await import('../lib/floresta-email.js').then(m => { const c = m.caixaVendas(); return { ok: c.ok, de: c.ok ? c.user : c.alvo, erro: c.erro || null }; }).catch(() => null), briefing: fila.filter(x => x.agente === 'sdr_email' && !x.enviado && x.estado !== 'rejeitado').map(x => ({ id: x.id, card_id: x.card_id, nome: x.nome, empresa: x.empresa, cargo: x.cargo, etapa: x.etapa, estado: x.estado, assunto: x.assunto, corpo: x.corpo, racional: x.racional, pesquisa: x.pesquisa || null, padrao: !!x.padrao, angulo: x.angulo, responsavel: x.responsavel, funil: x.funil, criado_em: x.criado_em })) }; },
     floresta_abordagem: () => floresta().abordagemSalvar(payload),
