@@ -1039,6 +1039,7 @@ async function handler(req, res) {
       const r = await TV.aprovarEnviar({ kv: kvt, id: payload.id, assunto: payload.assunto, corpo: payload.corpo, card, enviar: enviarEmailLead, login: req.sessao?.login, admin: _tvAdmin(), mapaFunil: (await cfgGet('floresta_acesso_funil')) || {} });
       try { await floresta().notaContato({ card_id: card.id, contato_id: card.contato_id, texto: '✉️ E-mail de abordagem enviado pelo Atlantyx OS, da caixa ' + (r.envio?.de || '') + ' (aprovado e enviado por ' + (req.sessao?.login || '—') + ')\nAssunto: ' + r.item.assunto + '\n\n' + r.item.corpo }); } catch (_) {}
       return r; },
+    time_caixa_teste: async () => (await import('../lib/floresta-email.js')).testarCaixaVendas(),
     time_cfg: async () => ({ cfg: await TV.salvarCfg({ kv: _kvTV(), patch: payload.patch || {}, login: req.sessao?.login, admin: _tvAdmin() }) }),
     floresta: () => floresta().carregar(payload),                        // v3.440: Floresta de Vendas
     floresta_ia: () => floresta().analisarIA(payload),

@@ -36,6 +36,7 @@ test('caixa de vendas: só envia pela contato@ quando há credencial dela', asyn
   assert.equal(caixaVendas({ EMAIL_SMTP_USER: 'sistema@gmail.com', EMAIL_SMTP_PASS: 'x' }).ok, false);
   const a = caixaVendas({ EMAIL_VENDAS_USER: 'contato@atlanteam.com.br', EMAIL_VENDAS_PASS: 'x' }); assert.ok(a.ok); assert.equal(a.host, 'mail.atlanteam.com.br');
   assert.ok(caixaVendas({ EMAIL_SMTP_USER: 'contato@atlanteam.com.br', EMAIL_SMTP_PASS: 'x' }).ok);
+  const c = caixaVendas({ EMAIL_SMTP_USER: 'sistema@gmail.com', EMAIL_SMTP_PASS: 'x', EMAIL_SMTP_HOST: 'smtp.gmail.com', EMAIL_IMAP_USER: 'contato@atlanteam.com.br', EMAIL_IMAP_PASS: 'y' }); assert.ok(c.ok); assert.equal(c.user, 'contato@atlanteam.com.br'); assert.equal(c.host, 'mail.atlanteam.com.br'); assert.equal(c.pass, 'y');
 });
 test('aprovar e enviar no mesmo clique usa o texto editado na tela', async () => {
   const kv = mk([item({ estado: 'pendente' })]); let env = null;
