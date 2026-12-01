@@ -996,7 +996,7 @@ async function termoMoverNotas({ de_termo_id, para_termo_id, arquivar_origem = f
   return { movidas: r.length, destino: rec };
 }
 
-async function termoNfUpload({ termo_id, empresa_id, nf_numero, nf_valor, anexo_nome, arquivo_url, tipo_arquivo, arquivo_xml_url, nf_emissao, nf_vencimento } = {}) {
+async function termoNfUpload({ termo_id, empresa_id, nf_numero, nf_valor, anexo_nome, arquivo_url, tipo_arquivo, arquivo_xml_url, nf_emissao, nf_vencimento, gerar_fatura } = {}) {
   if (!termo_id) throw new Error('termo_id obrigatório');
   if (!nf_valor || num(nf_valor) <= 0) throw new Error('valor da nota fiscal obrigatório');
   const sql = await getSql();
@@ -1017,9 +1017,13 @@ async function termoNfUpload({ termo_id, empresa_id, nf_numero, nf_valor, anexo_
     if (dOk(nf_vencimento)) { try { await sql`UPDATE termos_empresas SET nf_vencimento = ${dOk(nf_vencimento)} WHERE id = ${empresa_id}`; } catch (_) {} }
   }
   const recalc = await recalcularNf(termo_id);
+  // v3.684: nota importada → fatura no QuickBooks na hora (nº da nota, bruto da nota, retenção descontada, emissão da nota, vence em 30 dias).
+  // Falha aqui não desfaz a importação: o motivo fica no termo (qb_erro) e o botão de lançar continua valendo.
+  let qb = null;
+  if (empresa_id && gerar_fatura !== false) { try { qb = await termoEmpresaLancarQb({ empresa_id }); } catch (err) { qb = { erro: err.message }; } }
   console.log(`[Faturamento] NF carregada manualmente: termo=${termo_id} valor=${num(nf_valor)} empresa=${empresa_id || '(sem vínculo)'}`);
   return { nota_id: notaId, nf_status: recalc.status, nf_soma: recalc.soma, nf_diferenca: recalc.diff,
-    vinculada_a: vinculo ? vinculo.empresa : (empresa_id ? 'empresa escolhida' : null), sem_vinculo: !empresa_id };
+    vinculada_a: vinculo ? vinculo.empresa : (empresa_id ? 'empresa escolhida' : null), sem_vinculo: !empresa_id, qb };
 }
 
 // ═══ v3.15: ENVIO DAS NOTAS FISCAIS DO TERMO POR E-MAIL ═══
@@ -1740,11 +1744,11 @@ async function qbItemPadrao(token, realm, sandbox) {
   return out;
 }
 
-async function qbCriarInvoice({ customerId, itemId, valor, descricao, docNumber, retencao }, token, realm, sandbox) {
+async function qbCriarInvoice({ customerId, itemId, valor, descricao, docNumber, retencao, txnDate, dueDate }, token, realm, sandbox) {
   const base = sandbox ? 'https://sandbox-quickbooks.api.intuit.com' : 'https://quickbooks.api.intuit.com';
   const body = {
     CustomerRef: { value: String(customerId) },
-    TxnDate: _hojeBRf(),
+    TxnDate: txnDate || _hojeBRf(), ...(dueDate ? { DueDate: dueDate } : {}), // v3.684: emissão = data da nota; vencimento = emissão + 30 dias
     PrivateNote: descricao,
     Line: [{ Amount: num(valor), DetailType: 'SalesItemLineDetail', Description: descricao, SalesItemLineDetail: { ItemRef: { value: String(itemId) }, Qty: 1, UnitPrice: num(valor) } },
       ...(retencao?.valor > 0 ? [RET.linhaRetencao(retencao.itemId, retencao.valor, RET.NOME_ITEM + (retencao.origem ? ' (' + retencao.origem + ')' : ''))] : [])], // v3.246
@@ -1796,7 +1800,9 @@ async function termoEmpresaLancarQb({ empresa_id } = {}) {
   const item = await qbItemPadrao(token, realm, sandbox);
   const valor = e.nf_valor != null ? num(e.nf_valor) : num(e.valor_parcela);
   // v3.246: a fatura sai já descontada do imposto retido na fonte (linha negativa) — total = líquido que o cliente paga
-  const ret = await _retEmpresa(e, valor), cfgRet = await _retCfg();
+  // v3.684: sem valor informado, sem retenção lida da nota e sem regra do cliente, vale o padrão de 6% (ajustável em fat:retencao_cfg.pct_padrao; 0 desliga)
+  const cfgRet = await _retCfg(), ret = await _retEmpresa(e, valor, null, cfgRet, cfgRet.pct_padrao != null ? Number(cfgRet.pct_padrao) : RET.PCT_PADRAO);
+  const _dS = x => x ? String(x instanceof Date ? x.toISOString() : x).substring(0, 10) : null, emissao = /^\d{4}-\d{2}-\d{2}$/.test(_dS(e.nf_data) || '') ? _dS(e.nf_data) : _hojeBRf(), vencimento = RET.vencimentoDe(emissao, 30);
   if (ret.valor > 0 && !cfgRet.item_id) {
     const msg = 'Retenção de ' + ret.valor.toFixed(2).replace('.', ',') + ' (' + ret.origem + ') não descontada: escolha antes a conta da retenção em Kanban de Faturamento → 🧾 Retenções.';
     await sql`UPDATE termos_empresas SET qb_erro = ${msg} WHERE id = ${empresa_id}`; throw Object.assign(new Error(msg), { status: 400 });
@@ -1821,11 +1827,11 @@ async function termoEmpresaLancarQb({ empresa_id } = {}) {
       if (lista.length) console.log(`[FAT] DocNumber ${docN} já usado por outro cliente/valor — vou lançar sem número fixo`);
     } catch (err) { console.warn('[FAT] verificação de fatura existente:', err.message); }
   }
-  try { invoice = await qbCriarInvoice({ customerId: cliente.id, itemId: item.id, valor, descricao, docNumber: e.nf_numero, retencao: ret.valor > 0 ? { valor: ret.valor, itemId: cfgRet.item_id, origem: ret.origem } : null }, token, realm, sandbox); }
+  try { invoice = await qbCriarInvoice({ customerId: cliente.id, itemId: item.id, valor, descricao, docNumber: e.nf_numero, txnDate: emissao, dueDate: vencimento, retencao: ret.valor > 0 ? { valor: ret.valor, itemId: cfgRet.item_id, origem: ret.origem } : null }, token, realm, sandbox); }
   catch (err) { await sql`UPDATE termos_empresas SET qb_erro = ${err.message} WHERE id = ${empresa_id}`; throw err; }
   await sql`UPDATE termos_empresas SET qb_invoice_id = ${invoice.Id}, qb_invoice_doc = ${invoice.DocNumber || invoice.Id}, qb_lancado_em = NOW(), qb_erro = NULL WHERE id = ${empresa_id}`;
   console.log(`[Faturamento] Invoice lançada no QB: empresa=${e.empresa} valor=${valor} invoice=${invoice.Id}`);
-  return { lancado: true, qb_invoice_id: invoice.Id, qb_invoice_doc: invoice.DocNumber || invoice.Id, cliente: cliente.nome, valor, retencao: ret.valor, retencao_origem: ret.origem, valor_fatura: liquido, cliente_criado: clienteCriado, cliente_nome: cliente.nome };
+  return { lancado: true, qb_invoice_id: invoice.Id, qb_invoice_doc: invoice.DocNumber || invoice.Id, cliente: cliente.nome, valor, retencao: ret.valor, retencao_origem: ret.origem, valor_fatura: liquido, emissao, vencimento, cliente_criado: clienteCriado, cliente_nome: cliente.nome };
 }
 
 // ═══ v3.246: RETENÇÃO NA FONTE NAS FATURAS DO QUICKBOOKS ═══
@@ -1837,10 +1843,10 @@ async function _kvF(k, v) { const sql = await getSql();
   await sql`INSERT INTO kv_store (key, value, updated_at) VALUES (${k}, ${JSON.stringify(v)}, NOW()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`; return v; }
 async function _retCfg() { return { regras: {}, ...((await _kvF('fat:retencao_cfg')) || {}) }; }
 async function _retNfGravar(empresaId, nf) { const m = (await _kvF('fat:retencao_emp')) || {}; m[empresaId] = { ...(m[empresaId] || {}), nf: { ...nf, em: new Date().toISOString() } }; await _kvF('fat:retencao_emp', m); }
-async function _retEmpresa(e, bruto, mapa, cfg) {
+async function _retEmpresa(e, bruto, mapa, cfg, padrao) {
   mapa = mapa || (await _kvF('fat:retencao_emp')) || {}; cfg = cfg || await _retCfg();
   const x = mapa[e.id] || {};
-  return RET.retencaoDe({ bruto, manual: x.manual, nf: x.nf, regra: RET.regraDoCliente(cfg.regras, e.empresa || e.contratante, e.cnpj) });
+  return RET.retencaoDe({ bruto, manual: x.manual, nf: x.nf, padrao, regra: RET.regraDoCliente(cfg.regras, e.empresa || e.contratante, e.cnpj) });
 }
 async function _qbPostFat(caminho, body, token, realm, sandbox) {
   const base = sandbox ? 'https://sandbox-quickbooks.api.intuit.com' : 'https://quickbooks.api.intuit.com';
