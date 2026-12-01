@@ -925,7 +925,7 @@ const _mNum = v => { if (typeof v === 'number') return v; let t = String(v || ''
 const _mData = v => { const t = v instanceof Date ? v.toISOString().slice(0, 10) : String(v || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : null; };
 const _MK_KEY = { 'Aguardando Entrega': 'aguardando_entrega', 'Liberação GP': 'liberacao_gp', 'Aprovado pelo GP': 'aprovado_gp', 'Elaborando Termo': 'elaborando_termo', 'Termo Pronto': 'termo_pronto', 'Concluído': 'concluido' };
 const _MK_ORD = ['aguardando_entrega', 'liberacao_gp', 'aprovado_gp', 'elaborando_termo', 'termo_pronto', 'concluido'];
-async function maestroImportarMarcos({ executar = false, incluir_sem_valor = false, projeto_id = null } = {}, req) {
+async function maestroImportarMarcos({ executar = false, incluir_sem_valor = false, projeto_id = null, projeto_maestro = null, listar = false } = {}, req) {
   if (executar) { let s = null; try { s = await lerSessao(req); } catch (_) {}
     if (s && !(s.perfil?.admin || (s.perfil?.telas || []).includes('s3marcoskanban'))) { const e = new Error('Seu perfil não pode importar marcos (precisa da tela Kanban de Marcos).'); e.status = 403; throw e; } }
   const crono = await getSqlCrono(), sql = await getSql();
@@ -937,6 +937,11 @@ async function maestroImportarMarcos({ executar = false, incluir_sem_valor = fal
   const porNome = new Map(projs.map(p => [_mNorm(p.nome), p]));
   const acharProj = nome => { const n = _mNorm(nome); if (!n) return null; if (porNome.has(n)) return porNome.get(n);
     const parc = projs.filter(p => { const x = _mNorm(p.nome); return x && (x.includes(n) || n.includes(x)); }); return parc.length === 1 ? parc[0] : null; };
+  // v3.680: lista dos projetos do Maestro que têm marcos, para escolher qual importar (nada é gravado)
+  if (listar) { const P = new Map();
+    for (const m of mk) { const n = String(m.proj || '').trim(); if (!n) continue; const o = P.get(n) || { nome: n, marcos: 0, com_valor: 0, valor: 0 }; const v = _mNum(m.valor ?? m.aceite_valor);
+      o.marcos++; if (v > 0) { o.com_valor++; o.valor += v; } P.set(n, o); }
+    return { projetos: [...P.values()].map(o => { const a = acharProj(o.nome); return { ...o, valor: Math.round(o.valor * 100) / 100, aqui: a ? { id: a.id, nome: a.nome } : null }; }).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')) }; }
   const R = { executado: !!executar, projetos_novos: [], marcos_novos: [], marcos_atualizados: [], duplicados_apagados: [], ignorados: [], sem_valor: 0 };
   // 1) projetos do Maestro que não existem aqui
   let nomesMaestro = [...new Set([...cad.map(c => c.nome), ...mk.map(m => m.proj)].filter(Boolean))];
@@ -948,6 +953,12 @@ async function maestroImportarMarcos({ executar = false, incluir_sem_valor = fal
     if (!nomesMaestro.length) { const e = new Error('O projeto "' + projAlvo.nome + '" não foi encontrado no Maestro (nenhum projeto lá com esse nome).'); e.status = 404; throw e; }
     R.projeto = { id: projAlvo.id, nome: projAlvo.nome, no_maestro: nomesMaestro };
   }
+  // v3.680: só um projeto escolhido pelo nome que ele tem no Maestro — se ainda não existe aqui, é criado
+  let soEstes = !!projAlvo;
+  if (!projAlvo && projeto_maestro) { const alvo = _mNorm(projeto_maestro);
+    nomesMaestro = nomesMaestro.filter(n => _mNorm(n) === alvo);
+    if (!nomesMaestro.length) { const e = new Error('O projeto "' + projeto_maestro + '" não foi encontrado no Maestro.'); e.status = 404; throw e; }
+    soEstes = true; R.projeto = { id: null, nome: nomesMaestro[0], no_maestro: nomesMaestro }; }
   const mapaProj = new Map();
   for (const nome of nomesMaestro) {
     const ex = acharProj(nome); if (ex) { mapaProj.set(nome, ex.id); continue; }
@@ -966,7 +977,7 @@ async function maestroImportarMarcos({ executar = false, incluir_sem_valor = fal
   const manuais = atuais.filter(m => !String(m.id).startsWith('mk_dash_'));
   const usados = new Set();
   for (const m of mk) {
-    if (projAlvo && !nomesMaestro.includes(m.proj)) continue;
+    if (soEstes && !nomesMaestro.includes(m.proj)) continue;
     const nome = String(m.nome || '').trim(), valor = _mNum(m.valor ?? m.aceite_valor), data = _mData(m.fim);
     if (!m.id || !nome) { R.ignorados.push({ marco: nome || '(sem nome)', projeto: m.proj || '', motivo: 'sem nome' }); continue; }
     if (!(valor > 0) && !incluir_sem_valor) { R.sem_valor++; continue; }

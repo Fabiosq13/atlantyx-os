@@ -5795,7 +5795,7 @@ html[data-theme="light"]{--fv2-s1:#2a78d6;--fv2-s1b:#9ec5f4;--fv2-s2:#eb6834;--f
       <select class="fsel" id="kanbanFiltroProjeto" onchange="carregarKanbanMarcos()" style="width:200px;"><option value="">Todos os projetos</option></select>
       <button class="btn btn-p" style="font-size:10px;" onclick="gerarTermoDeMarcos()" id="btnTermoMarcos" title="Marque os marcos e gere o termo de faturamento">&#128203; Gerar termo <span id="mkSelCnt" style="font-family:var(--M);"></span></button>
       <button class="btn" style="font-size:10px;" onclick="marcoCopiarAbrir([..._mkSelecionados])" title="Cria marcos novos a partir dos marcados (ex.: parcelas dos próximos meses)">&#10697; Copiar marcados</button>
-      <button class="btn" style="font-size:10px;" onclick="maeImportarAbrir()" title="Traz do Maestro (módulo de projetos) os marcos de faturamento com valores e datas, e os projetos que ainda não existem aqui. Marco igual criado aqui é substituído.">&#8681; Importar do Maestro</button>
+      <button class="btn" style="font-size:10px;" onclick="maeEscolherAbrir()" title="Escolha um projeto do Maestro (módulo de projetos) e traga os marcos de faturamento dele, com valores e datas. Projeto que ainda não existe aqui é criado. Marco igual criado aqui é substituído.">&#8681; Importar marcos de um projeto</button>
       <button class="btn btn-gn" onclick="carregarKanbanMarcos()">&#8635; Atualizar</button>
     </div>
     <div id="mkMaeAprov" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:10.5px;color:var(--t2);background:rgba(79,124,255,.07);border:1px solid rgba(79,124,255,.22);border-radius:8px;padding:7px 12px;margin-bottom:12px;"></div>
@@ -22646,12 +22646,33 @@ async function excluirMarco(id) {
 // ═══════════════════════════════════════════════════════════════════════════
 // v3.226: importação do Maestro — prévia primeiro, grava só no clique
 let _maeProj = null; // v3.229: importação de um projeto só (botão ⇩ do card de Projetos & Marcos)
-async function maeImportarAbrir(projetoId) {
-  _maeProj = typeof projetoId === 'string' ? projetoId : null;
+let _maeNome = null; // v3.680: projeto escolhido pelo nome no Maestro (botão do Kanban de Marcos)
+const _maeParam = extra => Object.assign({}, _maeProj ? { projeto_id: _maeProj } : _maeNome ? { projeto_maestro: _maeNome } : {}, extra || {});
+// v3.680: primeiro escolhe o projeto do Maestro; depois vem a prévia e só então grava
+async function maeEscolherAbrir() {
+  let m = document.getElementById('maeImpModal');
+  if (!m) { m = document.createElement('div'); m.id = 'maeImpModal'; m.style.cssText = 'display:flex;position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:999;align-items:center;justify-content:center;overflow:auto;padding:12px;'; document.body.appendChild(m); }
+  const fechar = '<button class="btn" onclick="document.getElementById(\'maeImpModal\').style.display=\'none\'">Fechar</button>';
+  m.style.display = 'flex'; m.innerHTML = '<div class="panel" style="width:720px;max-width:96vw;"><div class="pb"><div class="fv2-load">Lendo os projetos do Maestro…</div></div></div>';
+  try { const r = await pmoApi('maestro_importar_marcos', { listar: true }); window._maeLista = r.projetos || [];
+    const filtroId = document.getElementById('kanbanFiltroProjeto')?.value || '';
+    const L = window._maeLista.slice().sort((a, b) => ((b.aqui && b.aqui.id === filtroId) - (a.aqui && a.aqui.id === filtroId)) || (/^oficial_/i.test(b.nome) - /^oficial_/i.test(a.nome)) || a.nome.localeCompare(b.nome, 'pt-BR'));
+    m.innerHTML = '<div class="panel" style="width:720px;max-width:96vw;max-height:90vh;overflow:auto;"><div class="ph"><div class="pt">⇩ Importar marcos do Maestro — escolha o projeto</div><button class="btn" style="margin-left:auto;font-size:10px;" onclick="document.getElementById(\'maeImpModal\').style.display=\'none\'">✕</button></div><div class="pb">'
+      + '<div style="font-size:10.5px;color:var(--t2);margin-bottom:8px;">Escolha um projeto para ver a prévia dos marcos dele. Nada é gravado antes de você confirmar na prévia. Só entram marcos com valor.</div>'
+      + '<input class="fi" id="maeBusca" placeholder="buscar projeto…" style="width:100%;font-size:11px;margin-bottom:8px;" oninput="maeEscolherFiltrar()"/>'
+      + (L.length ? '<div style="max-height:52vh;overflow:auto;"><table style="width:100%;border-collapse:collapse;font-size:11px;"><tr style="color:var(--t3);text-align:left;"><th style="padding:4px 6px;">Projeto no Maestro</th><th style="padding:4px 6px;text-align:right;">Marcos com valor</th><th style="padding:4px 6px;text-align:right;">Valor</th><th style="padding:4px 6px;">No Atlantyx OS</th><th></th></tr>'
+        + L.map(x => '<tr class="mae-ln" data-n="' + _dsE(x.nome.toLowerCase()) + '" style="border-top:1px solid var(--bd);"><td style="padding:5px 6px;"><b>' + _dsE(x.nome) + '</b></td><td style="padding:5px 6px;text-align:right;">' + x.com_valor + (x.marcos > x.com_valor ? ' <span style="color:var(--t3);">de ' + x.marcos + '</span>' : '') + '</td><td style="padding:5px 6px;text-align:right;font-family:var(--M);">' + fmtBRLcompleto(x.valor || 0) + '</td><td style="padding:5px 6px;font-size:10px;">' + (x.aqui ? _dsE(x.aqui.nome) : '<span style="color:var(--gold);">não existe — será criado</span>') + '</td><td style="padding:5px 6px;text-align:right;"><button class="btn btn-p" style="font-size:10px;" ' + (x.com_valor ? '' : 'disabled title="Nenhum marco com valor" ') + 'onclick="maeImportarAbrir(null, window._maeLista[' + window._maeLista.indexOf(x) + '].nome)">Ver marcos</button></td></tr>').join('') + '</table></div>'
+        : '<div style="font-size:11px;color:var(--t3);">O Maestro não tem marcos de projeto cadastrados.</div>')
+      + '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:14px;"><button class="btn" style="font-size:10px;" onclick="maeImportarAbrir()" title="Prévia com os marcos de todos os projetos do Maestro">Todos os projetos de uma vez</button>' + fechar + '</div></div></div>';
+  } catch (e) { m.innerHTML = '<div class="panel" style="width:560px;max-width:96vw;"><div class="pb" style="color:var(--red);font-size:11px;">Não consegui ler o Maestro: ' + _dsE(e.message) + '<div style="margin-top:10px;">' + fechar + '</div></div></div>'; }
+}
+function maeEscolherFiltrar() { const q = (document.getElementById('maeBusca')?.value || '').toLowerCase().trim(); document.querySelectorAll('#maeImpModal .mae-ln').forEach(tr => { tr.style.display = !q || tr.dataset.n.includes(q) ? '' : 'none'; }); }
+async function maeImportarAbrir(projetoId, nomeMaestro) {
+  _maeProj = typeof projetoId === 'string' ? projetoId : null; _maeNome = !_maeProj && typeof nomeMaestro === 'string' ? nomeMaestro : null;
   let m = document.getElementById('maeImpModal');
   if (!m) { m = document.createElement('div'); m.id = 'maeImpModal'; m.style.cssText = 'display:flex;position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:999;align-items:center;justify-content:center;overflow:auto;padding:12px;'; document.body.appendChild(m); }
   m.style.display = 'flex'; m.innerHTML = '<div class="panel" style="width:820px;max-width:96vw;"><div class="pb"><div class="fv2-load">Lendo o Maestro e comparando com os marcos daqui…</div></div></div>';
-  try { const r = await pmoApi('maestro_importar_marcos', _maeProj ? { projeto_id: _maeProj } : {}); maeImportarRender(r); }
+  try { const r = await pmoApi('maestro_importar_marcos', _maeParam()); maeImportarRender(r); }
   catch (e) { m.innerHTML = '<div class="panel" style="width:560px;max-width:96vw;"><div class="pb" style="color:var(--red);font-size:11px;">Não consegui ler o Maestro: ' + _dsE(e.message) + '<div style="margin-top:10px;"><button class="btn" onclick="document.getElementById(\'maeImpModal\').style.display=\'none\'">Fechar</button></div></div></div>'; }
 }
 function maeImportarRender(r, feito) {
@@ -22667,11 +22688,11 @@ function maeImportarRender(r, feito) {
     + tab('Marcos já importados antes (atualizados)', 'var(--gold)', r.marcos_atualizados || [], ['Projeto', 'Marco', 'Valor', 'Data'], x => [_dsE(x.projeto), _dsE(x.descricao), brl(x.valor) + (x.antes && Math.abs((x.antes.valor || 0) - x.valor) > 0.01 ? ' <span style="color:var(--t3);">(era ' + brl(x.antes.valor) + ')</span>' : ''), dt(x.data_entrega) + (x.antes && x.antes.data_entrega && x.antes.data_entrega !== x.data_entrega ? ' <span style="color:var(--t3);">(era ' + dt(x.antes.data_entrega) + ')</span>' : '')])
     + tab('Ignorados', 'var(--t3)', r.ignorados || [], ['Projeto', 'Marco', 'Motivo'], x => [_dsE(x.projeto), _dsE(x.marco), _dsE(x.motivo)])
     + '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">' + (feito ? '<button class="btn btn-p" onclick="document.getElementById(\'maeImpModal\').style.display=\'none\';try{carregarKanbanMarcos()}catch(_){}try{if(document.getElementById(\'page-s3projetos\')?.classList.contains(\'active\'))carregarProjetos()}catch(_){}">Fechar</button>'
-      : '<button class="btn" onclick="document.getElementById(\'maeImpModal\').style.display=\'none\'">Cancelar</button><button class="btn btn-p" ' + ((R.projetos_novos || R.marcos_novos || R.marcos_atualizados || R.duplicados_apagados) ? '' : 'disabled ') + 'onclick="maeImportarExec()">Importar' + (R.duplicados_apagados ? ' e apagar ' + R.duplicados_apagados + ' igual(is)' : '') + '</button>') + '</div></div></div>';
+      : (_maeNome ? '<button class="btn" style="margin-right:auto;" onclick="maeEscolherAbrir()">← Escolher outro projeto</button>' : '') + '<button class="btn" onclick="document.getElementById(\'maeImpModal\').style.display=\'none\'">Cancelar</button><button class="btn btn-p" ' + ((R.projetos_novos || R.marcos_novos || R.marcos_atualizados || R.duplicados_apagados) ? '' : 'disabled ') + 'onclick="maeImportarExec()">Importar' + (R.duplicados_apagados ? ' e apagar ' + R.duplicados_apagados + ' igual(is)' : '') + '</button>') + '</div></div></div>';
 }
 async function maeImportarExec() {
   const m = document.getElementById('maeImpModal'); const b = m?.querySelector('.btn-p'); if (b) { b.disabled = true; b.textContent = 'Importando…'; }
-  try { const r = await pmoApi('maestro_importar_marcos', _maeProj ? { executar: true, projeto_id: _maeProj } : { executar: true }); maeImportarRender(r, true); toast('Maestro: ' + r.resumo.marcos_novos + ' marco(s) novo(s), ' + r.resumo.marcos_atualizados + ' atualizado(s), ' + r.resumo.projetos_novos + ' projeto(s) novo(s), ' + r.resumo.duplicados_apagados + ' igual(is) apagado(s)', 'success'); }
+  try { const r = await pmoApi('maestro_importar_marcos', _maeParam({ executar: true })); maeImportarRender(r, true); toast('Maestro: ' + r.resumo.marcos_novos + ' marco(s) novo(s), ' + r.resumo.marcos_atualizados + ' atualizado(s), ' + r.resumo.projetos_novos + ' projeto(s) novo(s), ' + r.resumo.duplicados_apagados + ' igual(is) apagado(s)', 'success'); }
   catch (e) { toast('Erro: ' + e.message, 'error'); if (b) { b.disabled = false; b.textContent = 'Importar'; } }
 }
 async function carregarKanbanMarcos() {
@@ -37674,7 +37695,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.679] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.680] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -37690,7 +37711,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.679';
+window.__ATX_BUILD_ID__ = 'ATX-v3.680';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 setTimeout(() => { try { if (/^#?$/.test(location.hash) && document.getElementById('page-dash')?.classList.contains('active')) nav('s0assuntos', document.querySelector('.sbi[onclick*="s0assuntos"]')); } catch (_) {} }, 600);
 
