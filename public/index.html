@@ -12822,11 +12822,20 @@ window._acessoAplicar = function (j) {
   const ma = document.getElementById('menuAcesso'); if (ma) ma.style.display = (admin && (u || j.primeiro_acesso === false)) ? '' : 'none';
   if (admin) return;
   const ok = new Set(u.telas || []); const _mi = _telasDoMenu(); const menu = new Set(_mi.map(t => t.id));
-  // v3.671: perfil Vendas enxerga SEMPRE todas as telas do menu "S7 · Vendas Ativo" — telas novas não ficam mais bloqueadas por não estarem na lista salva no perfil
+  // v3.672: perfil Vendas enxerga SEMPRE todas as telas do menu "S7 · Vendas Ativo" — telas novas não ficam mais bloqueadas por não estarem na lista salva no perfil
   if (/^\s*vendas\s*$/i.test(String(u.perfil || ''))) _mi.filter(t => /VENDAS ATIVO/i.test(t.grupo || '')).forEach(t => ok.add(t.id));
   window._telaPermitida = p => ok.has('*') || ok.has(p) || (!menu.has(p) && !/^s0(usuarios|perfis|telas|perfiltelas)$/.test(p));
   document.querySelectorAll('.sb-nav .sbi').forEach(el => { const m = (el.getAttribute('onclick') || '').match(/nav\('([a-z0-9_]+)'/i); if (m && !window._telaPermitida(m[1])) el.style.display = 'none'; });
   document.querySelectorAll('.sb-nav .sg-body').forEach(b => { const vis = Array.from(b.querySelectorAll('.sbi')).some(x => x.style.display !== 'none'); if (!vis) { b.style.display = 'none'; const hd = document.querySelector('.sg-hd[data-g="' + b.id + '"]'); if (hd) hd.style.display = 'none'; } });
+  // v3.672: perfil restrito — o menu lateral mostra SÓ o que o perfil usa: some o título das seções vazias e os grupos com telas liberadas já vêm abertos
+  try { const navEl = document.querySelector('.sb-nav'), temVisivel = el => { if (el.classList.contains('sbi')) return el.style.display !== 'none'; if (el.style.display === 'none') return false; return Array.from(el.querySelectorAll('.sbi')).some(x => x.style.display !== 'none' && !x.closest('[style*="display: none"]')); };
+    navEl.querySelectorAll('.sg-divisor').forEach(dv => { let n = dv.nextElementSibling, vis = false; while (n && !n.classList.contains('sg-divisor')) { if (n.classList.contains('sg-hd') ? false : temVisivel(n)) { vis = true; break; } n = n.nextElementSibling; } if (!vis) dv.style.display = 'none'; });
+    navEl.querySelectorAll('.sg-body').forEach(b => { if (b.style.display !== 'none' && b.classList.contains('closed')) { b.classList.remove('closed'); const arr = document.getElementById('arr-' + b.id); if (arr) arr.classList.add('open'); } });
+  } catch (_) {}
+  // atalhos de baixo: só telas que o perfil pode abrir (as primeiras do menu dele)
+  try { const lista = _mi.filter(t => window._telaPermitida(t.id)).slice(0, 6), ks = [];
+    lista.forEach(t => { const partes = String(t.nome || '').trim().split(/\s+/), temIcone = partes.length > 1 && !/^[A-Za-zÀ-ú0-9]/.test(partes[0]), k = 'm_' + t.id; DOCK_CAT[k] = { i: temIcone ? partes[0] : '▫️', t: (w => (w[0] || '').length <= 5 && w[1] ? w[0] + ' ' + w[1] : (w[0] || ''))((temIcone ? partes.slice(1) : partes).filter(x => !/^(de|do|da|dos|das|e|\+)$/i.test(x))).slice(0, 12), ir: () => nav(t.id, document.querySelector('.sbi[onclick*="\'' + t.id + '\'"]')), ativo: p => p === t.id }; ks.push(k); });
+    window._dockRestrito = ks; if (typeof dockRender === 'function') dockRender(); } catch (_) {}
   const _navOrig = window.nav;
   window.nav = nav = function (p, el) { if (!window._telaPermitida(p)) { try { toast('Seu perfil não tem acesso a esta tela', 'error'); } catch (_) {} return; } return _navOrig(p, el); };
   window._telaInicio = Array.from(menu).find(x => window._telaPermitida(x)) || 'dash';
@@ -34033,7 +34042,8 @@ const DOCK_CAT = {
   ia: { i: '📊', t: 'Uso IA', ir: () => iaUso(), ativo: () => false },
 };
 const DOCK_PADRAO = ['inicio', 'vendas', 'financeiro', 'pagar', 'projetos', 'todo', 'planejamento'];
-function _dockLista() { try { const l = JSON.parse(localStorage.getItem('atx_dock') || 'null'); if (Array.isArray(l) && l.length) return l.filter(k => DOCK_CAT[k]).slice(0, 9); } catch (_) {} return DOCK_PADRAO.slice(); }
+function _dockLista() { if (Array.isArray(window._dockRestrito)) return window._dockRestrito.filter(k => DOCK_CAT[k]);   /* v3.672: perfil restrito usa os atalhos das telas dele */
+  try { const l = JSON.parse(localStorage.getItem('atx_dock') || 'null'); if (Array.isArray(l) && l.length) return l.filter(k => DOCK_CAT[k]).slice(0, 9); } catch (_) {} return DOCK_PADRAO.slice(); }
 function dockRender() {
   const d = document.getElementById('dock'); if (!d) return;
   d.innerHTML = _dockLista().map(k => { const c = DOCK_CAT[k]; return '<button data-k="' + k + '" onclick="dockIr(\'' + k + '\')" title="' + c.t + '"><span class="i">' + c.i + '</span>' + c.t + '<span class="bdg" style="display:none"></span></button>'; }).join('')
@@ -37594,7 +37604,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.671] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.672] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -37610,7 +37620,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.671';
+window.__ATX_BUILD_ID__ = 'ATX-v3.672';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 setTimeout(() => { try { if (/^#?$/.test(location.hash) && document.getElementById('page-dash')?.classList.contains('active')) nav('s0assuntos', document.querySelector('.sbi[onclick*="s0assuntos"]')); } catch (_) {} }, 600);
 
