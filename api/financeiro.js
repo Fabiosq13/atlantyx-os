@@ -8701,19 +8701,23 @@ async function _funilDeals(pid, etapas, tIni) {
 //  · LEADS: captados pelo sistema no período (score A/B e reuniões marcadas), no topo do funil
 const _FN_MACROS = [
   { id: 'm_prospeccao', nome: 'Prospecção / lead', probabilidade: 0.1 },
-  { id: 'm_qualificado', nome: 'Qualificado / reunião', probabilidade: 0.3 },
+  { id: 'm_qualificado', nome: 'Qualificado (sem reunião)', probabilidade: 0.2 },
+  { id: 'm_reuniao', nome: 'Reunião marcada', probabilidade: 0.3 },   // v3.674: só quem tem reunião de fato; antes vinha junto com "qualificado" e até com "Desqualificação"
   { id: 'm_proposta', nome: 'Proposta enviada', probabilidade: 0.5 },
   { id: 'm_negociacao', nome: 'Negociação', probabilidade: 0.75 },
   { id: 'm_ganho', nome: 'Fechado ganho', probabilidade: 1, ganho: true }];
+// v3.674: etapa ABERTA do HubSpot que na prática é descarte ("Desqualificação", "Descartado", "Sem perfil") — não é funil: conta como perdido
+export const _fnDescartada = nome => /desqualif|descart|sem perfil|sem fit|nao qualific|fora do perfil|invalid|spam/.test(String(nome || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
 function _fnMacroDe(e, idx, total) {
   if (e.ganho) return 'm_ganho';
   const n = String(e.nome || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   if (/negocia|contrato|juridic|aprovac|fechamento/.test(n)) return 'm_negociacao';
   if (/propost|orcament|cotac/.test(n)) return 'm_proposta';
-  if (/reuni|qualific|diagnost|demo|interess|respond|agend|descoberta/.test(n)) return 'm_qualificado';
+  if (/reuni|agend|diagnost|demo|apresenta|visita/.test(n)) return 'm_reuniao';
+  if (/qualific|interess|respond|descoberta|sql|mql/.test(n)) return 'm_qualificado';
   if (/mapead|lead|prospec|abordad|contat|novo|enviad|frio|entrada|cadenc/.test(n)) return 'm_prospeccao';
-  const p = e.probabilidade; if (p != null) return p < 0.2 ? 'm_prospeccao' : p < 0.4 ? 'm_qualificado' : p < 0.7 ? 'm_proposta' : 'm_negociacao';
-  return _FN_MACROS[Math.min(3, Math.floor(idx / Math.max(1, total - 1) * 4))].id;
+  const p = e.probabilidade; if (p != null) return p < 0.15 ? 'm_prospeccao' : p < 0.25 ? 'm_qualificado' : p < 0.4 ? 'm_reuniao' : p < 0.7 ? 'm_proposta' : 'm_negociacao';
+  return _FN_MACROS[Math.min(4, Math.floor(idx / Math.max(1, total - 1) * 5))].id;
 }
 async function funilVendas({ tipo, ref, pipeline } = {}) {
   if (!process.env.HUBSPOT_TOKEN) return { indisponivel: 'HUBSPOT_TOKEN não configurado no Vercel' };
@@ -8724,7 +8728,7 @@ async function funilVendas({ tipo, ref, pipeline } = {}) {
   const usados = todos ? pipelines : pipelines.filter(x => x.id === pipeline);
   // etapas de cada pipeline (ganho / perdido pela probabilidade 100% / 0% fechada)
   const etapas = []; // { id, nome, pipeline, ordem, probabilidade, ganho, perdido, fechada, col }
-  for (const pp of usados) pp.etapas.forEach((e, i) => { const ganho = e.fechada && (e.probabilidade ?? 0) >= 1, perdido = e.fechada && !ganho;
+  for (const pp of usados) pp.etapas.forEach((e, i) => { const ganho = e.fechada && (e.probabilidade ?? 0) >= 1, perdido = (e.fechada && !ganho) || (!ganho && _fnDescartada(e.nome));
     etapas.push({ ...e, pipeline: pp.id, ordem: i, ganho, perdido, fechada: !!e.fechada }); });
   const abertasPorPip = {}; usados.forEach(pp => { abertasPorPip[pp.id] = etapas.filter(e => e.pipeline === pp.id && !e.perdido); });
   // colunas do funil
