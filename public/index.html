@@ -4236,6 +4236,8 @@ html[data-theme="light"]{--fv2-s1:#2a78d6;--fv2-s1b:#9ec5f4;--fv2-s2:#eb6834;--f
         </table>
       </div>
       <!-- v2.71: carregar notas (PDF/XML) direto na edição -->
+      <!-- v3.678: notas fiscais anexadas e rateio do valor por empresa × nota -->
+      <div id="edNotasBox" style="margin-top:12px;"></div>
       <div id="edUploadNfBox" style="margin-top:12px;"></div>
       <div id="edAvisoNotas" style="display:none;margin-top:10px;"></div>
       <div style="display:flex;gap:8px;margin-top:14px;">
@@ -24481,7 +24483,7 @@ function _fatCard(t, col) {
 }
 
 // ═══ v1.31: EDIÇÃO COMPLETA DO TERMO ═══
-let _edEmpresas = [], _edNotasPorEmpresa = {};
+let _edEmpresas = [], _edNotasPorEmpresa = {}, _edNotas = [];
 async function abrirEdicaoTermo(id) {
   try {
     const d = await fatApi('termo_get', { id });
@@ -24497,10 +24499,47 @@ async function abrirEdicaoTermo(id) {
     // Marca quais empresas já têm nota (não podem ser removidas)
     _edNotasPorEmpresa = {};
     (d.notas || []).forEach(n => { if (n.empresa_id) _edNotasPorEmpresa[n.empresa_id] = (_edNotasPorEmpresa[n.empresa_id] || 0) + 1; });
-    _edRenderEmpresas();
+    _edNotas = d.notas || [];
+    _edRenderEmpresas(); _edRenderNotas();
     document.getElementById('fatEditModal').style.display = 'flex';
   } catch (e) { toast('Erro ao abrir edição: ' + e.message, 'error'); }
 }
+// v3.678: na edição do termo — notas fiscais anexadas, empresa por empresa, com o valor da parcela ao lado da soma das notas
+function _edRenderNotas() {
+  const box = document.getElementById('edNotasBox'); if (!box) return;
+  const E = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const dt = d => d ? String(d).substring(0, 10).split('-').reverse().join('/') : '—', nv = v => parseFloat(v) || 0, tid = document.getElementById('edTermoId')?.value || '';
+  const emps = _edEmpresas.filter(e => e.id), N = _edNotas || [], ids = new Set(emps.map(e => String(e.id)));
+  const soltas = N.filter(n => !n.empresa_id || !ids.has(String(n.empresa_id)));
+  const th = (t, al) => '<th style="text-align:' + (al || 'left') + ';padding:5px;color:var(--t2);font-family:var(--M);font-size:9px;">' + t + '</th>';
+  const linhaNota = n => '<div style="padding:2px 0;">' + (n.origem === 'manual' ? '📎' : '📧') + ' ' + (n.nf_numero ? '<b>NF ' + E(n.nf_numero) + '</b>' : '<span style="color:var(--gold);">sem nº</span>') + ' · ' + (n.nf_valor != null ? fmtBRLcompleto(n.nf_valor) : '<span style="color:var(--gold);">sem valor</span>')
+    + (n.nf_emissao ? ' · emitida ' + dt(n.nf_emissao) : '') + (n.nf_vencimento ? ' · vence ' + dt(n.nf_vencimento) : '')
+    + '<div style="font-size:9px;color:var(--t3);">' + E(n.anexo_nome || '(sem arquivo)') + (/^https?:\/\//.test(n.arquivo_url || '') ? ' · <a href="' + E(n.arquivo_url) + '" target="_blank" rel="noopener noreferrer" style="color:var(--blue);">ver arquivo</a>' : '') + (/^https?:\/\//.test(n.arquivo_xml_url || '') ? ' · <a href="' + E(n.arquivo_xml_url) + '" target="_blank" rel="noopener noreferrer" style="color:var(--blue);">XML</a>' : '')
+    + (n.origem === 'manual' ? ' · <a href="#" style="color:var(--red);" onclick="event.preventDefault();_edNotaExcluir(\'' + E(n.id) + '\')">remover</a>' : '') + '</div></div>';
+  let tP = 0, tN = 0;
+  const linhas = emps.map(e => { const L = N.filter(n => String(n.empresa_id) === String(e.id)), parc = nv(e.valor_parcela), comValor = L.filter(n => n.nf_valor != null);
+    const som = comValor.length ? comValor.reduce((t, n) => t + nv(n.nf_valor), 0) : (e.nf_status === 'encontrada' ? nv(e.nf_valor) : 0), dif = som - parc; tP += parc; tN += som;
+    const temNota = L.length || e.nf_status === 'encontrada';
+    return '<tr style="border-bottom:1px solid var(--bd);vertical-align:top;"><td style="padding:6px;">' + E(e.empresa) + '</td><td style="padding:6px;text-align:right;font-family:var(--M);">' + fmtBRLcompleto(parc) + '</td>'
+      + '<td style="padding:6px;font-size:10.5px;">' + (L.length ? L.map(linhaNota).join('') : e.nf_status === 'encontrada' ? '<b>NF ' + E(e.nf_numero || '—') + '</b> · ' + fmtBRLcompleto(e.nf_valor) + (e.nf_data ? ' · emitida ' + dt(e.nf_data) : '') + '<div style="font-size:9px;color:var(--t3);">marcada à mão, sem arquivo anexado</div>' : '<span style="color:var(--gold);">⏳ nenhuma nota anexada</span>') + '</td>'
+      + '<td style="padding:6px;text-align:right;font-family:var(--M);">' + (temNota ? fmtBRLcompleto(som) : '—') + '</td>'
+      + '<td style="padding:6px;text-align:right;font-family:var(--M);color:' + (!temNota ? 'var(--t3)' : Math.abs(dif) <= 0.05 ? 'var(--green,#22d3a3)' : 'var(--red)') + ';">' + (!temNota ? '—' : Math.abs(dif) <= 0.05 ? '✓ confere' : (dif > 0 ? '+' : '−') + fmtBRLcompleto(Math.abs(dif))) + '</td>'
+      + '<td style="padding:6px;font-size:10px;">' + (e.qb_invoice_id ? 'Fatura #' + E(e.qb_invoice_doc || e.qb_invoice_id) : '<span style="color:var(--t3);">não lançada</span>') + '</td>'
+      + '<td style="padding:6px;font-size:10px;">' + (e.pagamento_status === 'pago' ? '<span style="color:var(--green,#22d3a3);">✅ pago' + (e.pagamento_data ? ' ' + dt(e.pagamento_data) : '') + '</span>' : '<span style="color:var(--t3);">pendente' + (e.pagamento_data ? ' ' + dt(e.pagamento_data) : '') + '</span>') + '</td></tr>'; }).join('');
+  const novas = _edEmpresas.filter(e => !e.id).length, difT = tN - tP;
+  box.innerHTML = '<div style="font-size:11.5px;font-weight:700;margin-bottom:6px;">Notas fiscais anexadas e rateio por empresa <span style="font-weight:400;color:var(--t3);font-size:10px;">· ' + N.length + ' nota(s)/anexo(s)</span></div>'
+    + (emps.length ? '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:11px;"><thead><tr style="border-bottom:1px solid var(--bd);">' + th('EMPRESA') + th('PARCELA DO RATEIO', 'right') + th('NOTAS FISCAIS') + th('SOMA DAS NOTAS', 'right') + th('DIFERENÇA', 'right') + th('FATURA NO QUICKBOOKS') + th('PAGAMENTO') + '</tr></thead><tbody>' + linhas
+      + '</tbody><tfoot><tr style="border-top:2px solid var(--bd);font-weight:700;"><td style="padding:6px;">TOTAL</td><td style="padding:6px;text-align:right;font-family:var(--M);color:var(--gold);">' + fmtBRLcompleto(tP) + '</td><td></td><td style="padding:6px;text-align:right;font-family:var(--M);">' + fmtBRLcompleto(tN) + '</td><td style="padding:6px;text-align:right;font-family:var(--M);color:' + (Math.abs(difT) <= 0.05 ? 'var(--green,#22d3a3)' : 'var(--red)') + ';">' + (Math.abs(difT) <= 0.05 ? '✓ confere' : (difT > 0 ? '+' : '−') + fmtBRLcompleto(Math.abs(difT))) + '</td><td colspan="2"></td></tr></tfoot></table></div>'
+      : '<div style="font-size:10.5px;color:var(--t3);">O termo ainda não tem empresas salvas no rateio.</div>')
+    + (soltas.length ? '<div style="margin-top:8px;padding:8px 10px;border:1px solid var(--gold);border-radius:7px;font-size:10.5px;"><b style="color:var(--gold);">⚠ ' + soltas.length + ' nota(s) sem empresa do rateio — não entram na soma</b> <button class="btn" style="font-size:9px;padding:1px 7px;margin-left:6px;" onclick="_edNotasRecomputar()" title="Vincula as notas soltas às empresas do rateio e recalcula o total">🔄 Vincular às empresas</button>' + soltas.map(linhaNota).join('') + '</div>' : '')
+    + (novas ? '<div style="font-size:9.5px;color:var(--t3);margin-top:6px;">' + novas + ' empresa(s) nova(s) do rateio aparecem aqui depois de salvar.</div>' : '')
+    + '<div style="font-size:9.5px;color:var(--t3);margin-top:6px;">A parcela mostrada é a salva; mudanças no rateio acima valem depois de "Salvar alterações".</div>';
+}
+async function _edNotaExcluir(notaId) {
+  if (!confirm('Remover esta nota fiscal do termo?')) return; const id = document.getElementById('edTermoId')?.value;
+  try { await fatApi('termo_nf_excluir', { nota_id: notaId }); toast('Nota removida', 'info'); await abrirEdicaoTermo(id); try { carregarKanbanFaturamento(); } catch (_) {} } catch (e) { toast('Erro: ' + e.message, 'error'); }
+}
+async function _edNotasRecomputar() { const id = document.getElementById('edTermoId')?.value; try { await _fatRecomputarNotas(id); } catch (_) {} try { await abrirEdicaoTermo(id); } catch (_) {} }
 function _edRenderEmpresas() {
   const tb = document.getElementById('edEmpresasBody'); if (!tb) return;
   const IN = (i, campo, val, extra = '') => `<input class="fi" style="font-size:10.5px;width:100%;${extra}" value="${String(val ?? '').replace(/"/g,'&quot;')}" oninput="_edEmpresas[${i}].${campo}=this.value;_edCalcLinha(${i})"/>`;
@@ -37633,7 +37672,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.677] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.678] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -37649,7 +37688,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.677';
+window.__ATX_BUILD_ID__ = 'ATX-v3.678';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 setTimeout(() => { try { if (/^#?$/.test(location.hash) && document.getElementById('page-dash')?.classList.contains('active')) nav('s0assuntos', document.querySelector('.sbi[onclick*="s0assuntos"]')); } catch (_) {} }, 600);
 
