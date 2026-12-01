@@ -8927,7 +8927,7 @@ export function _fnIaAcoes(lista, { etapas = [], pipelines = [] } = {}) {
         for (const c of ['qtd_mes', 'valor_mes', 'conv_pct']) if (c in v) { const n = v[c] == null ? null : Number(v[c]); if (n == null || (Number.isFinite(n) && n >= 0 && (c !== 'conv_pct' || n <= 100))) o[c] = n; }
         if (Object.keys(o).length) et[String(k)] = o; }
       const tk = a.ticket_medio == null ? undefined : Number(a.ticket_medio);
-      if (Object.keys(et).length || (tk > 0)) out.push({ tipo: 'metas', etapas: et, ...(tk > 0 ? { ticket_medio: tk } : {}), motivo: String(a.motivo || '').slice(0, 300) }); }
+      if (Object.keys(et).length || (tk > 0)) out.push({ tipo: 'metas', ...(a.pipeline != null && idsP.has(String(a.pipeline)) ? { pipeline: String(a.pipeline) } : {}), etapas: et, ...(tk > 0 ? { ticket_medio: tk } : {}), motivo: String(a.motivo || '').slice(0, 300) }); } // v3.683: a visão a que a meta se aplica
   }
   return out;
 }
@@ -8943,7 +8943,7 @@ Você pode AJUSTAR A TELA devolvendo ações. Ações permitidas:
 - {"tipo":"modo","modo":"valor|qtd"} — R$ ou quantidade
 - {"tipo":"pipeline","id":"<id>"} — troca a visão; ids válidos: ${JSON.stringify([{ id: 'todos', nome: 'Todos os pipelines' }, ...pipelines.map(p => ({ id: p.id, nome: p.nome }))])}
 - {"tipo":"abrir_etapa","id":"<id da etapa>"} — abre a lista de negócios da etapa
-- {"tipo":"metas","etapas":{"<id da etapa>":{"qtd_mes":n,"conv_pct":n,"valor_mes":n}},"ticket_medio":n,"motivo":"..."} — PROPÕE mudança nas metas MENSAIS da visão atual (só os campos que mudam; null limpa). O usuário confirma com um clique; diga na resposta que é uma proposta. Meta de quantidade preenchida vale mais que a % de conversão.
+- {"tipo":"metas","pipeline":"<id da visão>","etapas":{"<id da etapa>":{"qtd_mes":n,"conv_pct":n,"valor_mes":n}},"ticket_medio":n,"motivo":"..."} — PROPÕE mudança nas metas MENSAIS de UMA visão (só os campos que mudam; null limpa). "pipeline" é o id da visão dona das metas (mesmos ids da ação pipeline; cada vendedor e "todos" têm tabelas separadas) — sempre informe. Metas para mais de uma visão (ex.: Ademir e Patricia, ou os vendedores e o total): devolva UMA ação metas para CADA visão, todas na mesma resposta, sem esperar confirmação entre elas. O usuário confirma cada uma com um clique; diga na resposta que são propostas. Meta de quantidade preenchida vale mais que a % de conversão.
 Quando a pergunta depende de outro período, vendedor ou visão, devolva a ação: a tela recarrega e o usuário pergunta de novo com os números novos. Não proponha metas sem o usuário pedir ajuste de meta.
 Responda SOMENTE um JSON: {"resposta":"texto","acoes":[...]}. Sem texto fora do JSON.`;
   const ctx = JSON.stringify({ estado: { periodo: C.periodo, visao_na_tela: estado.visao, modo_na_tela: estado.modo, pipeline: C.pipeline, vendedor: C.vendedor || null }, etapas, resumo: C.resumo || null, leads: C.leads || null, meta_base: C.meta_base || null, por_pipeline: C.por_pipeline || null, perdidos: C.perdidos || null, pendencias_total: C.total_pendencias ?? null, pendencias_principais: (Array.isArray(C.pendencias) ? C.pendencias : []).slice(0, 20), metas_cadastradas: C.metas_cadastradas || null }).slice(0, 24000);

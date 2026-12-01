@@ -15,3 +15,7 @@ test('proposta de metas: só etapas existentes, números válidos e conversão a
   assert.deepEqual(_fnIaAcoes([{ tipo: 'metas', etapas: { m_falsa: { qtd_mes: 1 } } }], ctx), []);
   assert.deepEqual(_fnIaAcoes('texto', ctx), []);
 });
+test('v3.683: proposta de metas leva a visão dona (vendedor); visão desconhecida é ignorada', () => {
+  assert.deepEqual(_fnIaAcoes([{ tipo: 'metas', pipeline: 'v:ademir', etapas: { m_reuniao: { qtd_mes: 5 } } }, { tipo: 'metas', pipeline: 'xyz', etapas: { m_reuniao: { qtd_mes: 6 } } }], ctx),
+    [{ tipo: 'metas', pipeline: 'v:ademir', etapas: { m_reuniao: { qtd_mes: 5 } }, motivo: '' }, { tipo: 'metas', etapas: { m_reuniao: { qtd_mes: 6 } }, motivo: '' }]);
+});
