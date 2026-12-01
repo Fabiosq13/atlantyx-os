@@ -9049,6 +9049,7 @@ async function receitasPrevistas({ meses = 13, _forcar = false } = {}) {
     marcosFora = marcos.fora || []; marcosNao = marcos.nao || {};
     if (marcos.no_termo?.length) { marcosNoTermo = marcos.no_termo; avisos.push(marcos.no_termo.length + ' marco(s) do Kanban de Marcos não somado(s) de novo: já estão em termo do Kanban de Faturamento (' + marcos.no_termo.slice(0, 4).map(x => x.marco + ' → termo ' + x.termo).join('; ') + (marcos.no_termo.length > 4 ? '; …' : '') + ').'); }
     for (const m of marcos) {
+      if (!(num(m.valor) > 0)) continue; // v3.681: marco importado sem valor (a preencher) não vira previsão de R$ 0,00
       const i = (seq[m.projeto_id] = (seq[m.projeto_id] || 0) + 1) - 1;
       let data = _dStr(m.previsao_receb_manual) || _dStr(m.data_pagamento) || _dStr(m.previsao_recebimento), base = data ? (m.previsao_receb_manual ? 'data definida no marco' : m.data_pagamento && data === _dStr(m.data_pagamento) ? 'data de pagamento informada no marco' : 'previsão do marco') : '';
       if (!data && m.data_entrega) { data = _diasMais(_rpDia(_mesMais(_dStr(m.data_entrega).substring(0, 7), 1), diaPad), diasAd); base = 'entrega + recebimento no dia ' + diaPad; }

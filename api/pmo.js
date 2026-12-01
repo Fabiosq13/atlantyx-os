@@ -925,7 +925,7 @@ const _mNum = v => { if (typeof v === 'number') return v; let t = String(v || ''
 const _mData = v => { const t = v instanceof Date ? v.toISOString().slice(0, 10) : String(v || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : null; };
 const _MK_KEY = { 'Aguardando Entrega': 'aguardando_entrega', 'Liberação GP': 'liberacao_gp', 'Aprovado pelo GP': 'aprovado_gp', 'Elaborando Termo': 'elaborando_termo', 'Termo Pronto': 'termo_pronto', 'Concluído': 'concluido' };
 const _MK_ORD = ['aguardando_entrega', 'liberacao_gp', 'aprovado_gp', 'elaborando_termo', 'termo_pronto', 'concluido'];
-async function maestroImportarMarcos({ executar = false, incluir_sem_valor = false, projeto_id = null, projeto_maestro = null, listar = false } = {}, req) {
+async function maestroImportarMarcos({ executar = false, incluir_sem_valor = true, projeto_id = null, projeto_maestro = null, listar = false } = {}, req) {
   if (executar) { let s = null; try { s = await lerSessao(req); } catch (_) {}
     if (s && !(s.perfil?.admin || (s.perfil?.telas || []).includes('s3marcoskanban'))) { const e = new Error('Seu perfil não pode importar marcos (precisa da tela Kanban de Marcos).'); e.status = 403; throw e; } }
   const crono = await getSqlCrono(), sql = await getSql();
@@ -978,28 +978,33 @@ async function maestroImportarMarcos({ executar = false, incluir_sem_valor = fal
   const usados = new Set();
   for (const m of mk) {
     if (soEstes && !nomesMaestro.includes(m.proj)) continue;
-    const nome = String(m.nome || '').trim(), valor = _mNum(m.valor ?? m.aceite_valor), data = _mData(m.fim);
+    // v3.681: marco sem valor e/ou sem data também entra — valor e data são preenchidos aqui. Como a data é obrigatória na tabela,
+    // sem data no Maestro vale a de início do marco, senão o fim do projeto, senão 31/12 do ano (provisória, marcada na observação).
+    const nome = String(m.nome || '').trim(), valorM = _mNum(m.valor ?? m.aceite_valor), semValor = !(valorM > 0), valor = semValor ? 0 : valorM;
+    const dataM = _mData(m.fim), semData = !dataM, data = dataM || _mData(m.ini || m.inicio) || _mData((cad.find(x => x.nome === m.proj) || {}).fim) || (new Date().getFullYear() + '-12-31');
     if (!m.id || !nome) { R.ignorados.push({ marco: nome || '(sem nome)', projeto: m.proj || '', motivo: 'sem nome' }); continue; }
-    if (!(valor > 0) && !incluir_sem_valor) { R.sem_valor++; continue; }
-    if (!data) { R.ignorados.push({ marco: nome, projeto: m.proj || '', motivo: 'sem data' }); continue; }
+    if (semValor && !incluir_sem_valor) { R.sem_valor++; continue; }
+    if (semValor) R.sem_valor++; if (semData) R.sem_data = (R.sem_data || 0) + 1;
     const pid = mapaProj.get(m.proj); if (!pid) { R.ignorados.push({ marco: nome, projeto: m.proj || '', motivo: 'sem projeto' }); continue; }
     const id = 'mk_dash_' + String(m.id).replace(/[^\w-]/g, '').slice(0, 60);
     const ex = porId.get(id);
     // marco igual criado aqui (não veio do Maestro)
     // (mesmo nome repetido em meses diferentes — ex.: "Sustentação" — só casa com data até 45 dias)
     const dist = x => Math.abs((Date.parse(_mData(x.data_entrega) || '1900-01-01') - Date.parse(data)) / 864e5);
-    const cands = manuais.filter(x => !usados.has(x.id) && x.projeto_id === pid && ((_mNorm(x.descricao) === _mNorm(nome) && dist(x) <= 45) || (Math.abs(_mNum(x.valor) - valor) <= Math.max(1, valor * 0.01) && dist(x) <= 20)));
+    const cands = manuais.filter(x => !usados.has(x.id) && x.projeto_id === pid && ((_mNorm(x.descricao) === _mNorm(nome) && (semData || dist(x) <= 45)) || (!semValor && !semData && Math.abs(_mNum(x.valor) - valor) <= Math.max(1, valor * 0.01) && dist(x) <= 20)));
     const dup = cands.sort((a, b) => (_mNorm(b.descricao) === _mNorm(nome)) - (_mNorm(a.descricao) === _mNorm(nome)) || dist(a) - dist(b))[0] || null;
     let st = _MK_KEY[m.status] || 'aguardando_entrega';
     const base = ex || dup; if (base && _MK_ORD.indexOf(base.status_kanban) > _MK_ORD.indexOf(st)) st = base.status_kanban; // nunca volta de etapa
-    const item = { id, projeto: m.proj, descricao: nome, valor, data_entrega: data, etapa: st };
+    const item = { id, projeto: m.proj, descricao: nome, valor: semValor && base ? _mNum(base.valor) : valor, data_entrega: semData && base ? _mData(base.data_entrega) : data, etapa: st, sem_valor: semValor && !(base && _mNum(base.valor) > 0), sem_data: semData && !base };
     if (ex) R.marcos_atualizados.push({ ...item, antes: { valor: _mNum(ex.valor), data_entrega: _mData(ex.data_entrega) } }); else R.marcos_novos.push(item);
     if (dup) { usados.add(dup.id); R.duplicados_apagados.push({ id: dup.id, projeto: m.proj, descricao: dup.descricao, valor: _mNum(dup.valor), data_entrega: _mData(dup.data_entrega), etapa: dup.status_kanban, substituido_por: id }); }
     if (!executar) continue;
     const pct = m.pct === '' || m.pct == null ? null : Math.max(0, Math.min(100, parseFloat(m.pct) || 0));
+    // v3.681: sem valor/data no Maestro, vale o que já foi preenchido aqui (reimportar não zera)
     await sql`INSERT INTO projetos_marcos (id, projeto_id, descricao, data_entrega, percentual, valor, nota_fiscal, data_pagamento, status_kanban, observacoes)
-      VALUES (${id}, ${pid}, ${nome.slice(0, 300)}, ${data}, ${pct}, ${valor}, ${dup?.nota_fiscal || (m.nf ? String(m.nf).slice(0, 100) : null)}, ${dup?.data_pagamento || _mData(m.dataPag)}, ${st}, ${'[Importado do Maestro] ' + String(m.obs || '').slice(0, 900)})
-      ON CONFLICT (id) DO UPDATE SET projeto_id = EXCLUDED.projeto_id, descricao = EXCLUDED.descricao, data_entrega = EXCLUDED.data_entrega, valor = EXCLUDED.valor,
+      VALUES (${id}, ${pid}, ${nome.slice(0, 300)}, ${semData && dup ? _mData(dup.data_entrega) || data : data}, ${pct}, ${semValor && dup ? _mNum(dup.valor) : valor}, ${dup?.nota_fiscal || (m.nf ? String(m.nf).slice(0, 100) : null)}, ${dup?.data_pagamento || _mData(m.dataPag)}, ${st}, ${'[Importado do Maestro' + (semValor ? ' · sem valor lá' : '') + (semData ? ' · sem data lá: data provisória' : '') + '] ' + String(m.obs || '').slice(0, 900)})
+      ON CONFLICT (id) DO UPDATE SET projeto_id = EXCLUDED.projeto_id, descricao = EXCLUDED.descricao,
+        data_entrega = CASE WHEN ${semData} THEN projetos_marcos.data_entrega ELSE EXCLUDED.data_entrega END, valor = CASE WHEN ${semValor} THEN projetos_marcos.valor ELSE EXCLUDED.valor END,
         percentual = COALESCE(EXCLUDED.percentual, projetos_marcos.percentual), nota_fiscal = COALESCE(projetos_marcos.nota_fiscal, EXCLUDED.nota_fiscal),
         data_pagamento = COALESCE(projetos_marcos.data_pagamento, EXCLUDED.data_pagamento), status_kanban = EXCLUDED.status_kanban, atualizado_em = NOW()`;
     if (dup) {
@@ -1021,7 +1026,7 @@ async function maestroImportarMarcos({ executar = false, incluir_sem_valor = fal
       await sql`DELETE FROM projetos_marcos WHERE id = ${dup.id}`;
     }
   }
-  R.resumo = { projetos_novos: R.projetos_novos.length, marcos_novos: R.marcos_novos.length, marcos_atualizados: R.marcos_atualizados.length, duplicados_apagados: R.duplicados_apagados.length, ignorados: R.ignorados.length, sem_valor: R.sem_valor };
+  R.resumo = { projetos_novos: R.projetos_novos.length, marcos_novos: R.marcos_novos.length, marcos_atualizados: R.marcos_atualizados.length, duplicados_apagados: R.duplicados_apagados.length, ignorados: R.ignorados.length, sem_valor: R.sem_valor, sem_data: R.sem_data || 0 };
   return R;
 }
 
