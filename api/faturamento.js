@@ -474,6 +474,12 @@ async function termoList({ status, mes, ano, periodo_texto, pag_de, pag_ate, nf 
         WHERE termo_id = ANY(${idsT}) AND (LTRIM(LOWER(COALESCE(nf_numero,'')), '0') LIKE ${'%' + alvo + '%'}
            OR LTRIM(LOWER(COALESCE(qb_invoice_doc,'')), '0') LIKE ${'%' + alvo + '%'} OR qb_invoice_id = ${String(nf).trim()})` : [];
       const ok = new Set(achados.map(a => a.termo_id));
+      // v3.679: texto com letras = nome da empresa pagante (rateio); 8+ dígitos = CNPJ
+      if (idsT.length && (_bgEhNome(nf) || String(nf).replace(/\D/g, '').length >= 8)) { const nl = _bgEhNome(nf) ? '%' + _bgNorm(nf).replace(/[%_]/g, '') + '%' : '', cj = String(nf).replace(/\D/g, '').length >= 8 ? '%' + String(nf).replace(/\D/g, '') + '%' : '';
+        (await sql`SELECT DISTINCT termo_id FROM termos_empresas WHERE termo_id = ANY(${idsT}) AND ((${nl} <> '' AND translate(lower(COALESCE(empresa,'')), ${_BG_DE}, ${_BG_PARA}) LIKE ${nl}) OR (${cj} <> '' AND regexp_replace(COALESCE(cnpj,''), '[^0-9]', '', 'g') LIKE ${cj}))`).forEach(a => ok.add(a.termo_id)); }
+      { const V = _bgValor(nf); if (V && V.certo && idsT.length) { // v3.679: valor (±6%) nas notas do termo
+          (await sql`SELECT DISTINCT termo_id FROM termos_empresas WHERE termo_id = ANY(${idsT}) AND (CASE WHEN COALESCE(nf_valor, 0) > 0 THEN nf_valor ELSE valor_parcela END) BETWEEN ${V.min} AND ${V.max}`).forEach(a => ok.add(a.termo_id));
+          try { (await sql`SELECT DISTINCT termo_id FROM termos_notas_encontradas WHERE termo_id = ANY(${idsT}) AND nf_valor BETWEEN ${V.min} AND ${V.max}`).forEach(a => ok.add(a.termo_id)); } catch (_) {} } }
       try { const n2 = idsT.length ? await sql`SELECT DISTINCT termo_id FROM termos_notas_encontradas
           WHERE termo_id = ANY(${idsT}) AND LTRIM(LOWER(COALESCE(nf_numero,'')), '0') LIKE ${'%' + alvo + '%'}` : [];
         n2.forEach(a => ok.add(a.termo_id)); } catch (_) {}
@@ -1350,33 +1356,56 @@ async function qbQueryFat(sqlQuery, token, realm, sandbox) {
 
 // v3.198: BUSCA EM TODO O SISTEMA por número de nota fiscal, fatura (invoice) ou termo — inclui termos concluídos,
 // notas recebidas por e-mail/XML e as faturas do QuickBooks (com e sem termo). Não depende dos filtros do Kanban.
+// v3.679: busca por NOME (empresa pagante das notas, cliente, projeto) sem diferenciar maiúsculas nem acentos
+const _BG_DE = 'áàâãäéèêëíìîïóòôõöúùûüç', _BG_PARA = 'aaaaaeeeeiiiioooooouuuuc';
+export const _bgNorm = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+export const _bgEhNome = v => /[a-zà-ú]{3,}/i.test(String(v || '').replace(/r\$/i, ''));
+// valor digitado ("1.403,76", "R$ 49400", "1403.76") → { v, min, max (±6%), certo }. "certo" = tem R$, centavos ou ponto de milhar
+// (um inteiro puro como "211" pode ser nº de nota: vale como valor só na busca geral, em seção à parte).
+export function _bgValor(txt) {
+  const t = String(txt || '').trim(), m = t.match(/^(r\$)?\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:([.,])(\d{1,2}))?$/i); if (!m) return null;
+  const v = parseFloat(m[2].replace(/\./g, '') + '.' + (m[4] || '0')); if (!(v > 0)) return null;
+  return { v, min: Math.round(v * 0.94 * 100) / 100, max: Math.round(v * 1.06 * 100) / 100, certo: !!(m[1] || m[4] || /\.\d{3}/.test(m[2])) };
+}
 async function buscaGlobal({ q } = {}) {
   const txt = String(q || '').trim().substring(0, 60); if (txt.length < 1) throw Object.assign(new Error('Digite um número para buscar'), { status: 400 });
   const dig = txt.replace(/\D/g, ''), semZero = dig.replace(/^0+/, '') || dig, like = '%' + txt + '%';
   const sql = await getSql(); const dia = x => x ? String(x instanceof Date ? x.toISOString() : x).substring(0, 10) : null;
-  const out = { q: txt, termos: [], notas_termos: [], notas_recebidas: [], faturas_qb: [], erro_qb: null };
+  const nome = _bgEhNome(txt), nlike = nome ? '%' + _bgNorm(txt).replace(/[%_]/g, '') + '%' : '', cnpj = dig.length >= 8 ? '%' + dig + '%' : '';
+  const out = { q: txt, por_nome: nome, termos: [], notas_termos: [], notas_recebidas: [], faturas_qb: [], erro_qb: null };
   // termos (todas as etapas, inclusive concluídos)
   out.termos = (await sql`SELECT id, numero_termo, projeto, contratante, periodo_medicao, status, valor_total_termo FROM termos_faturamento
-      WHERE numero_termo ILIKE ${like} OR (${semZero} <> '' AND ltrim(regexp_replace(COALESCE(numero_termo,''), '[^0-9]', '', 'g'), '0') = ${semZero}) ORDER BY criado_em DESC LIMIT 30`)
+      WHERE numero_termo ILIKE ${like} OR (${semZero} <> '' AND ltrim(regexp_replace(COALESCE(numero_termo,''), '[^0-9]', '', 'g'), '0') = ${semZero})
+         OR (${nlike} <> '' AND (translate(lower(COALESCE(contratante,'')), ${_BG_DE}, ${_BG_PARA}) LIKE ${nlike} OR translate(lower(COALESCE(projeto,'')), ${_BG_DE}, ${_BG_PARA}) LIKE ${nlike})) ORDER BY criado_em DESC LIMIT 60`)
     .map(t => ({ id: t.id, numero: t.numero_termo, projeto: t.projeto, cliente: t.contratante, periodo: t.periodo_medicao, status: t.status, valor: num(t.valor_total_termo) }));
   // notas e faturas lançadas nas empresas dos termos
-  out.notas_termos = (await sql`SELECT e.termo_id, e.empresa, e.nf_numero, e.nf_data, e.valor_parcela, e.qb_invoice_id, e.pagamento_status, e.pagamento_data, t.numero_termo, t.projeto, t.status
+  out.notas_termos = (await sql`SELECT e.termo_id, e.empresa, e.cnpj, e.nf_numero, e.nf_data, e.nf_valor, e.valor_parcela, e.qb_invoice_id, e.qb_invoice_doc, e.pagamento_status, e.pagamento_data, t.numero_termo, t.projeto, t.status
       FROM termos_empresas e JOIN termos_faturamento t ON t.id = e.termo_id
       WHERE (${semZero} <> '' AND (ltrim(regexp_replace(COALESCE(e.nf_numero,''), '[^0-9]', '', 'g'), '0') = ${semZero} OR ltrim(COALESCE(e.qb_invoice_id,''), '0') = ${semZero}))
-         OR e.nf_numero ILIKE ${like} ORDER BY t.criado_em DESC LIMIT 50`)
-    .map(e => ({ termo_id: e.termo_id, termo: e.numero_termo, projeto: e.projeto, etapa: e.status, empresa: e.empresa, nf: e.nf_numero, nf_data: dia(e.nf_data), valor: num(e.valor_parcela), qb_invoice_id: e.qb_invoice_id, pagamento: e.pagamento_status, pagamento_data: dia(e.pagamento_data) }));
+         OR e.nf_numero ILIKE ${like}
+         OR (${nlike} <> '' AND translate(lower(COALESCE(e.empresa,'')), ${_BG_DE}, ${_BG_PARA}) LIKE ${nlike})
+         OR (${cnpj} <> '' AND regexp_replace(COALESCE(e.cnpj,''), '[^0-9]', '', 'g') LIKE ${cnpj})
+      ORDER BY COALESCE(e.nf_data::text, t.criado_em::text) DESC LIMIT 300`)
+    .map(e => ({ termo_id: e.termo_id, termo: e.numero_termo, projeto: e.projeto, etapa: e.status, empresa: e.empresa, cnpj: e.cnpj || null, nf: e.nf_numero, nf_data: dia(e.nf_data), valor: num(e.nf_valor) > 0 ? num(e.nf_valor) : num(e.valor_parcela), qb_invoice_id: e.qb_invoice_doc || e.qb_invoice_id, pagamento: e.pagamento_status, pagamento_data: dia(e.pagamento_data) }));
   // notas recebidas (e-mail / XML importado)
-  try { out.notas_recebidas = (await sql`SELECT n.termo_id, n.nf_numero, n.nf_valor, n.nf_chave, n.origem, n.email_data, n.arquivo_url, t.numero_termo, t.projeto
-      FROM termos_notas_encontradas n LEFT JOIN termos_faturamento t ON t.id = n.termo_id
-      WHERE (${semZero} <> '' AND ltrim(regexp_replace(COALESCE(n.nf_numero,''), '[^0-9]', '', 'g'), '0') = ${semZero}) OR n.nf_numero ILIKE ${like} OR n.nf_chave ILIKE ${like}
-      ORDER BY n.criado_em DESC LIMIT 30`)
-    .map(n => ({ termo_id: n.termo_id, termo: n.numero_termo, projeto: n.projeto, nf: n.nf_numero, valor: num(n.nf_valor), origem: n.origem, data: dia(n.email_data), arquivo: n.arquivo_url })); } catch (_) {}
+  try { out.notas_recebidas = (await sql`SELECT n.termo_id, n.nf_numero, n.nf_valor, n.nf_chave, n.origem, n.email_data, n.arquivo_url, n.anexo_nome, t.numero_termo, t.projeto, e.empresa
+      FROM termos_notas_encontradas n LEFT JOIN termos_faturamento t ON t.id = n.termo_id LEFT JOIN termos_empresas e ON e.id = n.empresa_id
+      WHERE (${nlike} <> '' AND (translate(lower(COALESCE(e.empresa,'')), ${_BG_DE}, ${_BG_PARA}) LIKE ${nlike} OR translate(lower(COALESCE(n.email_assunto,'')), ${_BG_DE}, ${_BG_PARA}) LIKE ${nlike} OR translate(lower(COALESCE(n.anexo_nome,'')), ${_BG_DE}, ${_BG_PARA}) LIKE ${nlike})) OR (${semZero} <> '' AND ltrim(regexp_replace(COALESCE(n.nf_numero,''), '[^0-9]', '', 'g'), '0') = ${semZero}) OR n.nf_numero ILIKE ${like} OR n.nf_chave ILIKE ${like}
+      ORDER BY n.criado_em DESC LIMIT 200`)
+    .map(n => ({ termo_id: n.termo_id, termo: n.numero_termo, projeto: n.projeto, empresa: n.empresa || null, anexo: n.anexo_nome || null, nf: n.nf_numero, valor: num(n.nf_valor), origem: n.origem, data: dia(n.email_data), arquivo: n.arquivo_url })); } catch (_) {}
   // faturas do QuickBooks (número da fatura = DocNumber, ou o Id interno)
   try { const { token, realm } = await qbTokenFat(); const sandbox = process.env.QB_SANDBOX === 'true';
     if (!realm) throw new Error('QB_REALM_ID ausente');
     const cand = [...new Set([txt, dig, semZero].filter(Boolean))].map(x => "'" + x.replace(/'/g, '') + "'").join(',');
     const r1 = await qbQueryFat(`select * from Invoice where DocNumber in (${cand}) maxresults 50`, token, realm, sandbox);
     let inv = r1?.QueryResponse?.Invoice || [];
+    // v3.679: por nome — clientes do QuickBooks cujo nome contém o texto (sem acento/maiúscula) e as faturas deles (12 meses + em aberto)
+    if (nome) { const alvo = _bgNorm(txt), cl = [];
+      for (let pos = 1; pos <= 2001; pos += 1000) { const rc = await qbQueryFat(`select Id, DisplayName, CompanyName from Customer startposition ${pos} maxresults 1000`, token, realm, sandbox); const L = rc?.QueryResponse?.Customer || []; cl.push(...L); if (L.length < 1000) break; }
+      const ids = cl.filter(c => _bgNorm(c.DisplayName).includes(alvo) || _bgNorm(c.CompanyName).includes(alvo)).map(c => String(c.Id)).slice(0, 30);
+      if (ids.length) { const desde = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10), lista = ids.map(x => "'" + x + "'").join(','), ja = new Set(inv.map(i => String(i.Id)));
+        for (const w of [`TxnDate >= '${desde}'`, `Balance > '0'`]) { const rr = await qbQueryFat(`select * from Invoice where CustomerRef in (${lista}) and ${w} orderby TxnDate desc maxresults 200`, token, realm, sandbox);
+          (rr?.QueryResponse?.Invoice || []).forEach(i => { if (!ja.has(String(i.Id))) { ja.add(String(i.Id)); inv.push(i); } }); } } }
     if (!inv.length && semZero) { try { const r2 = await qbQueryFat(`select * from Invoice where Id = '${semZero}'`, token, realm, sandbox); inv = r2?.QueryResponse?.Invoice || []; } catch (_) {} }
     const base = sandbox ? 'https://app.sandbox.qbo.intuit.com' : 'https://app.qbo.intuit.com';
     const ligados = inv.length ? await sql`SELECT e.qb_invoice_id, e.termo_id, t.numero_termo FROM termos_empresas e JOIN termos_faturamento t ON t.id = e.termo_id WHERE e.qb_invoice_id = ANY(${inv.map(i => String(i.Id))})` : [];
@@ -1385,6 +1414,31 @@ async function buscaGlobal({ q } = {}) {
         situacao: num(i.Balance) <= 0 ? 'paga' : (i.DueDate && i.DueDate < _hojeBRf() ? 'vencida' : 'em aberto'),
         termo_id: l?.termo_id || null, termo: l?.numero_termo || null, url: `${base}/app/invoice?txnId=${i.Id}` }; });
   } catch (e) { out.erro_qb = e.message; }
+  // v3.679: por VALOR — notas e faturas com valor até 6% acima ou abaixo do digitado
+  const V = _bgValor(txt);
+  if (V) { out.valor = V;
+    try { const ja = new Set(out.notas_termos.map(n => n.termo_id + '|' + n.empresa + '|' + n.nf));
+      (await sql`SELECT e.termo_id, e.empresa, e.cnpj, e.nf_numero, e.nf_data, e.nf_valor, e.valor_parcela, e.qb_invoice_id, e.qb_invoice_doc, e.pagamento_status, e.pagamento_data, t.numero_termo, t.projeto, t.status
+        FROM termos_empresas e JOIN termos_faturamento t ON t.id = e.termo_id
+        WHERE (CASE WHEN COALESCE(e.nf_valor, 0) > 0 THEN e.nf_valor ELSE e.valor_parcela END) BETWEEN ${V.min} AND ${V.max} ORDER BY COALESCE(e.nf_data::text, t.criado_em::text) DESC LIMIT 200`)
+        .forEach(e => { const k = e.termo_id + '|' + e.empresa + '|' + e.nf_numero; if (ja.has(k)) return; ja.add(k);
+          out.notas_termos.push({ por_valor: true, termo_id: e.termo_id, termo: e.numero_termo, projeto: e.projeto, etapa: e.status, empresa: e.empresa, cnpj: e.cnpj || null, nf: e.nf_numero, nf_data: dia(e.nf_data), valor: num(e.nf_valor) > 0 ? num(e.nf_valor) : num(e.valor_parcela), qb_invoice_id: e.qb_invoice_doc || e.qb_invoice_id, pagamento: e.pagamento_status, pagamento_data: dia(e.pagamento_data) }); }); } catch (_) {}
+    try { const ja = new Set(out.notas_recebidas.map(n => n.termo_id + '|' + n.nf + '|' + n.valor));
+      (await sql`SELECT n.termo_id, n.nf_numero, n.nf_valor, n.origem, n.email_data, n.arquivo_url, n.anexo_nome, t.numero_termo, t.projeto, e.empresa
+        FROM termos_notas_encontradas n LEFT JOIN termos_faturamento t ON t.id = n.termo_id LEFT JOIN termos_empresas e ON e.id = n.empresa_id
+        WHERE n.nf_valor BETWEEN ${V.min} AND ${V.max} ORDER BY n.criado_em DESC LIMIT 200`)
+        .forEach(n => { const k = n.termo_id + '|' + n.nf_numero + '|' + num(n.nf_valor); if (ja.has(k)) return; ja.add(k);
+          out.notas_recebidas.push({ por_valor: true, termo_id: n.termo_id, termo: n.numero_termo, projeto: n.projeto, empresa: n.empresa || null, anexo: n.anexo_nome || null, nf: n.nf_numero, valor: num(n.nf_valor), origem: n.origem, data: dia(n.email_data), arquivo: n.arquivo_url }); }); } catch (_) {}
+    try { const { token, realm } = await qbTokenFat(); const sandbox = process.env.QB_SANDBOX === 'true'; if (!realm) throw new Error('QB_REALM_ID ausente');
+      const desde = new Date(Date.now() - 730 * 864e5).toISOString().slice(0, 10), inv = [];
+      for (let pos = 1; pos <= 4001; pos += 1000) { const r = await qbQueryFat(`select * from Invoice where TxnDate >= '${desde}' orderby TxnDate desc startposition ${pos} maxresults 1000`, token, realm, sandbox); const L = r?.QueryResponse?.Invoice || []; inv.push(...L); if (L.length < 1000) break; }
+      const base = sandbox ? 'https://app.sandbox.qbo.intuit.com' : 'https://app.qbo.intuit.com', ja = new Set(out.faturas_qb.map(f => String(f.id)));
+      const hit = inv.filter(i => num(i.TotalAmt) >= V.min && num(i.TotalAmt) <= V.max && !ja.has(String(i.Id))).slice(0, 100);
+      const lig = hit.length ? await sql`SELECT e.qb_invoice_id, e.termo_id, t.numero_termo FROM termos_empresas e JOIN termos_faturamento t ON t.id = e.termo_id WHERE e.qb_invoice_id = ANY(${hit.map(i => String(i.Id))})` : [];
+      hit.forEach(i => { const l = lig.find(x => String(x.qb_invoice_id) === String(i.Id));
+        out.faturas_qb.push({ por_valor: true, id: i.Id, numero: i.DocNumber || i.Id, cliente: i.CustomerRef?.name || '', emissao: i.TxnDate, vencimento: i.DueDate, valor: num(i.TotalAmt), saldo: num(i.Balance), situacao: num(i.Balance) <= 0 ? 'paga' : (i.DueDate && i.DueDate < _hojeBRf() ? 'vencida' : 'em aberto'), termo_id: l?.termo_id || null, termo: l?.numero_termo || null, url: `${base}/app/invoice?txnId=${i.Id}` }); });
+    } catch (e) { out.erro_qb = out.erro_qb || e.message; }
+  }
   out.total = out.termos.length + out.notas_termos.length + out.notas_recebidas.length + out.faturas_qb.length;
   return out;
 }

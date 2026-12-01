@@ -4162,7 +4162,7 @@ html[data-theme="light"]{--fv2-s1:#2a78d6;--fv2-s1b:#9ec5f4;--fv2-s2:#eb6834;--f
     <select class="fsel" id="fatFiltroAno" title="Ano de referência" aria-label="Ano de referência" style="font-size:11px;width:auto;" onchange="carregarKanbanFaturamento()">
       <option value="">Todos os anos</option>
     </select>
-    <input class="fi" id="fatFiltroNf" placeholder="Nº NF / invoice" style="width:110px;font-size:10.5px;" onkeydown="if(event.key==='Enter'){carregarKanbanFaturamento();fatBuscaGlobal();}" title="Filtra o Kanban e busca o número em TODAS as faturas (QuickBooks), notas e termos do sistema"/>
+    <input class="fi" id="fatFiltroNf" placeholder="Nº NF, fatura, empresa pagante ou valor" style="width:250px;font-size:10.5px;" onkeydown="if(event.key==='Enter'){carregarKanbanFaturamento();fatBuscaGlobal();}" title="Filtra o Kanban e busca em TODAS as faturas (QuickBooks), notas e termos do sistema: pelo número da nota/fatura, pelo nome da empresa pagante (ex.: Companhia Paulista de Força e Luz) pelo CNPJ ou pelo valor (ex.: 1.403,76 — acha notas e faturas até 6% acima ou abaixo)"/>
     <label style="font-size:9.5px;color:var(--t2);display:flex;align-items:center;gap:4px;white-space:nowrap;">pago de
       <input type="date" class="fi" id="fatPagDe" title="Pagamento de (data inicial)" aria-label="Pagamento de (data inicial)" style="width:128px;font-size:10px;padding:3px 5px;" onchange="carregarKanbanFaturamento()"/> ate
       <input type="date" class="fi" id="fatPagAte" title="Pagamento até (data final)" aria-label="Pagamento até (data final)" style="width:128px;font-size:10px;padding:3px 5px;" onchange="carregarKanbanFaturamento()"/></label>
@@ -23996,15 +23996,17 @@ async function fatBuscaGlobal() {
   try {
     const d = await fatApi('busca_global', { q });
     const lnkT = (id, txt) => id ? `<a href="#" onclick="abrirDetalheTermo(${_fx(JSON.stringify(String(id)))});return false;" style="color:var(--blue);">${_fx(txt || ('termo ' + id))}</a>` : '<span style="color:var(--red);">sem termo</span>';
+    const tot = L => L.length > 1 ? ' · soma ' + _fxR(L.reduce((t, x) => t + (Number(x.valor) || 0), 0)) : '';
+    const pv = x => x.por_valor ? '<span title="Achada pelo valor (até 6% acima ou abaixo)" style="color:var(--gold);">≈ </span>' : '';
     const sec = (tit, linhas, cab) => linhas.length ? `<div style="margin-top:8px;"><div style="font-size:10.5px;font-weight:700;margin-bottom:4px;">${tit} (${linhas.length})</div><table style="width:100%;font-size:10.5px;border-collapse:collapse;"><tr style="color:var(--t3);text-align:left;">${cab.map(c => '<th style="padding:3px 6px;">' + c + '</th>').join('')}</tr>${linhas.join('')}</table></div>` : '';
     const td = v => '<td style="padding:3px 6px;border-top:1px solid var(--bd);">' + v + '</td>';
-    let h = sec('💼 Faturas no QuickBooks', d.faturas_qb.map(f => '<tr>' + td('<a href="' + _fx(f.url) + '" target="_blank" rel="noopener" style="color:var(--blue);">' + _fx(f.numero) + '</a>') + td(_fx(f.cliente)) + td(_fx(f.emissao)) + td(_fx(f.vencimento)) + td(_fxR(f.valor)) + td(_fxR(f.saldo)) + td(_fx(f.situacao)) + td(lnkT(f.termo_id, f.termo)) + '</tr>'), ['Fatura', 'Cliente', 'Emissão', 'Vencimento', 'Valor', 'Saldo', 'Situação', 'Termo']);
-    h += sec('🧾 Notas nos termos', d.notas_termos.map(n => '<tr>' + td(_fx(n.nf || '—')) + td(_fx(n.empresa)) + td(_fx(n.nf_data || '')) + td(_fxR(n.valor)) + td(_fx(n.qb_invoice_id || '—')) + td(_fx(n.pagamento || '') + (n.pagamento_data ? ' ' + _fx(n.pagamento_data) : '')) + td(lnkT(n.termo_id, n.termo)) + td(_fx(n.etapa)) + '</tr>'), ['NF', 'Empresa', 'Data NF', 'Valor', 'Fatura QB', 'Pagamento', 'Termo', 'Etapa']);
-    h += sec('📥 Notas recebidas (e-mail/XML)', d.notas_recebidas.map(n => '<tr>' + td(_fx(n.nf)) + td(_fxR(n.valor)) + td(_fx(n.origem || '')) + td(_fx(n.data || '')) + td(n.arquivo ? '<a href="' + _fx(n.arquivo) + '" target="_blank" rel="noopener" style="color:var(--blue);">arquivo</a>' : '—') + td(lnkT(n.termo_id, n.termo)) + '</tr>'), ['NF', 'Valor', 'Origem', 'Data', 'Arquivo', 'Termo']);
+    let h = sec('💼 Faturas no QuickBooks' + tot(d.faturas_qb) + (d.faturas_qb.some(f => f.saldo > 0) ? ' · em aberto ' + _fxR(d.faturas_qb.reduce((t, f) => t + (Number(f.saldo) || 0), 0)) : ''), d.faturas_qb.map(f => '<tr>' + td(pv(f) + '<a href="' + _fx(f.url) + '" target="_blank" rel="noopener" style="color:var(--blue);">' + _fx(f.numero) + '</a>') + td(_fx(f.cliente)) + td(_fx(f.emissao)) + td(_fx(f.vencimento)) + td(_fxR(f.valor)) + td(_fxR(f.saldo)) + td(_fx(f.situacao)) + td(lnkT(f.termo_id, f.termo)) + '</tr>'), ['Fatura', 'Cliente', 'Emissão', 'Vencimento', 'Valor', 'Saldo', 'Situação', 'Termo']);
+    h += sec('🧾 Notas nos termos' + tot(d.notas_termos) + (d.por_nome ? ' · pago ' + _fxR(d.notas_termos.filter(n => n.pagamento === 'pago').reduce((t, n) => t + (Number(n.valor) || 0), 0)) : ''), d.notas_termos.map(n => '<tr>' + td(pv(n) + _fx(n.nf || '—')) + td(_fx(n.empresa)) + td(_fx(n.nf_data || '')) + td(_fxR(n.valor)) + td(_fx(n.qb_invoice_id || '—')) + td(_fx(n.pagamento || '') + (n.pagamento_data ? ' ' + _fx(n.pagamento_data) : '')) + td(lnkT(n.termo_id, n.termo)) + td(_fx(n.etapa)) + '</tr>'), ['NF', 'Empresa', 'Data NF', 'Valor', 'Fatura QB', 'Pagamento', 'Termo', 'Etapa']);
+    h += sec('📥 Notas recebidas (e-mail/XML)', d.notas_recebidas.map(n => '<tr>' + td(pv(n) + _fx(n.nf || '—')) + td(_fx(n.empresa || '—')) + td(_fxR(n.valor)) + td(_fx(n.origem || '')) + td(_fx(n.data || '')) + td(n.arquivo ? '<a href="' + _fx(n.arquivo) + '" target="_blank" rel="noopener" style="color:var(--blue);">arquivo</a>' : '—') + td(lnkT(n.termo_id, n.termo)) + '</tr>'), ['NF', 'Empresa', 'Valor', 'Origem', 'Data', 'Arquivo', 'Termo']);
     h += sec('📄 Termos', d.termos.map(t => '<tr>' + td(lnkT(t.id, t.numero)) + td(_fx(t.projeto)) + td(_fx(t.cliente)) + td(_fx(t.periodo || '')) + td(_fx(t.status)) + td(_fxR(t.valor)) + '</tr>'), ['Termo', 'Projeto', 'Cliente', 'Período', 'Etapa', 'Valor']);
-    box.innerHTML = `<div class="panel" style="margin-bottom:10px;"><div style="display:flex;align-items:center;gap:8px;"><b style="font-size:12px;">🔎 Resultado em todo o sistema para "${_fx(d.q)}"</b><span style="font-size:10px;color:var(--t3);">${d.total} encontrado(s)</span><button class="btn" style="font-size:10px;margin-left:auto;" onclick="document.getElementById('fatBuscaRes').innerHTML=''">✕ fechar</button></div>`
+    box.innerHTML = `<div class="panel" style="margin-bottom:10px;"><div style="display:flex;align-items:center;gap:8px;"><b style="font-size:12px;">🔎 Resultado em todo o sistema para "${_fx(d.q)}"</b><span style="font-size:10px;color:var(--t3);">${d.total} encontrado(s)${d.valor ? ' · por valor: de ' + _fxR(d.valor.min) + ' a ' + _fxR(d.valor.max) + ' (≈)' : ''}</span><button class="btn" style="font-size:10px;margin-left:auto;" onclick="document.getElementById('fatBuscaRes').innerHTML=''">✕ fechar</button></div>`
       + (d.erro_qb ? '<div style="font-size:10px;color:var(--gold);margin-top:4px;">QuickBooks não respondeu: ' + _fx(d.erro_qb) + '</div>' : '')
-      + (h || '<div style="font-size:11px;color:var(--t3);margin-top:6px;">Nada encontrado com esse número.</div>') + '</div>';
+      + (h || '<div style="font-size:11px;color:var(--t3);margin-top:6px;">Nada encontrado. A busca por nome olha a empresa do rateio do termo, o cliente/projeto do termo e o cliente no QuickBooks.</div>') + '</div>';
   } catch (e) { box.innerHTML = '<div class="panel" style="font-size:11px;color:var(--red);margin-bottom:10px;">Erro na busca: ' + _fx(e.message) + '</div>'; }
 }
 
@@ -37672,7 +37674,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.678] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.679] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -37688,7 +37690,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.678';
+window.__ATX_BUILD_ID__ = 'ATX-v3.679';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 setTimeout(() => { try { if (/^#?$/.test(location.hash) && document.getElementById('page-dash')?.classList.contains('active')) nav('s0assuntos', document.querySelector('.sbi[onclick*="s0assuntos"]')); } catch (_) {} }, 600);
 
