@@ -34250,7 +34250,7 @@ function funilIaRender() {
       + ((m.acoes || []).filter(a => a.tipo !== 'metas').length ? '<div style="font-size:9.5px;color:var(--blue);margin-top:3px;">↻ Tela ajustada — ' + m.acoes.filter(a => a.tipo !== 'metas').map(rotA).map(_fnE).join(' · ') + '</div>' : '') + meta(m) + '</div>').join('');
   const vazio = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 2px;">' + _fnIaSug.map((t, i) => '<button class="btn btn-g" style="font-size:10px;padding:3px 9px;" onclick="funilIaEnviar(_fnIaSug[' + i + '])">' + _fnE(t) + '</button>').join('') + '</div>';
   const antes = document.getElementById('funilIaTxt'), rascunho = antes ? antes.value : '', foco = antes && document.activeElement === antes;
-  box.innerHTML = cab + (_fnIa.msgs.length ? '<div id="funilIaConv" style="max-height:260px;overflow:auto;margin:8px 0 4px;padding-right:4px;">' + conv + (_fnIa.ocupado ? '<div style="font-size:10.5px;color:var(--t3);margin:5px 0;">Analisando o funil…</div>' : '') + '</div>' : vazio)
+  box.innerHTML = cab + (_fnIa.msgs.length ? '<div id="funilIaConv" style="max-height:260px;overflow:auto;margin:8px 0 4px;padding-right:4px;">' + conv + (_fnIa.ocupado ? '<div style="font-size:10.5px;color:var(--t3);margin:5px 0;">Analisando o funil de todas as visões… (pode levar até 1 minuto)</div>' : '') + '</div>' : vazio)
     + '<div style="display:flex;gap:6px;margin-top:6px;"><input class="fi" id="funilIaTxt" style="flex:1;font-size:11.5px;" placeholder="Pergunte ou peça um ajuste (ex.: mostre o ano do Ademir em quantidade)" onkeydown="if(event.key===\'Enter\')funilIaEnviar()" ' + (_fnIa.ocupado ? 'disabled' : '') + '/><button class="btn btn-p" style="font-size:10.5px;" onclick="funilIaEnviar()" ' + (_fnIa.ocupado ? 'disabled' : '') + '>Perguntar</button></div>';
   const t = document.getElementById('funilIaTxt'); if (t) { t.value = rascunho; if (foco) t.focus(); } const cv = document.getElementById('funilIaConv'); if (cv) cv.scrollTop = cv.scrollHeight;
 }
@@ -34264,7 +34264,7 @@ async function funilIaEnviar(txt) {
     let metasCad = null; try { const cad = (await finApi('funil_metas_ler')).metas; metasCad = cad ? { etapas: (cad.por && cad.por[D.pipeline.id]) || (cad.pipeline === D.pipeline.id ? cad.etapas : null) || null, ticket_medio: cad.ticket_medio || null } : null; } catch (_) {}
     const contexto = { periodo: D.periodo, pipeline: D.pipeline, vendedor: D.vendedor, vendedores: D.vendedores, pipelines: D.pipelines, etapas: (D.etapas || []).map(e => _fnIaSemListas(e, 2)), resumo: _fnIaSemListas(D.resumo, 2), leads: _fnIaSemListas(D.leads, 2), meta_base: D.meta_base, por_pipeline: D.por_pipeline, perdidos: _fnIaSemListas(D.perdidos, 1),
       total_pendencias: D.total_pendencias, pendencias: (D.pendencias || []).slice(0, 20).map(p => ({ nome: p.nome, valor: p.valor, etapa: p.etapa, dias_na_etapa: p.dias_na_etapa, fechamento: p.fechamento, motivos: (p.motivos || []).map(x => x.t || x.k) })), metas_cadastradas: metasCad };
-    const r = await finApi('funil_ia', { pergunta: q, historico, contexto, estado: { visao: _fn.visao, modo: _fn.modo } }, { timeoutMs: 58000 });
+    const r = await finApi('funil_ia', { pergunta: q, historico, contexto, estado: { visao: _fn.visao, modo: _fn.modo } }, { timeoutMs: 110000 });
     const nomes = Object.fromEntries([['todos', 'Todos os pipelines'], ...(D.vendedores || []).map(v => [v.id, v.nome]), ...(D.pipelines || []).map(p => [p.id, p.nome])]);
     const acoes = (r.acoes || []).map(a => a.tipo === 'pipeline' ? { ...a, nome: nomes[a.id] } : a);
     // v3.683: a meta é da visão que a IA indicou; sem indicação, da visão para onde a mesma resposta levou a tela; senão, da visão atual
@@ -37776,7 +37776,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.684] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.685] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -37792,7 +37792,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.684';
+window.__ATX_BUILD_ID__ = 'ATX-v3.685';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 setTimeout(() => { try { if (/^#?$/.test(location.hash) && document.getElementById('page-dash')?.classList.contains('active')) nav('s0assuntos', document.querySelector('.sbi[onclick*="s0assuntos"]')); } catch (_) {} }, 600);
 

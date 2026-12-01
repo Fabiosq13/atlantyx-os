@@ -633,9 +633,9 @@ async function ensureTabelas(sql) {
 // v1.5.6: status leve para a sidebar — checa envvars e valida o token
 // ═══ v1.14: GERENTE FINANCEIRO IA (chat livre com contexto real) + DASHBOARD FINANCEIRO ═══
 const FIN_MODEL = process.env.CLAUDE_MODEL || 'claude-sonnet-4-6';
-async function claudeFin(system, messages, maxTokens = 1400) {
+async function claudeFin(system, messages, maxTokens = 1400, timeoutMs = 40000) {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY não configurada');
-  const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 40000);
+  const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), timeoutMs);
   const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal: ctrl.signal,
     headers: { 'Content-Type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify({ model: FIN_MODEL, max_tokens: maxTokens, system, messages }) });
@@ -8935,7 +8935,17 @@ async function funilIA({ pergunta, historico = [], contexto = {}, estado = {} } 
   const q = String(pergunta || '').trim().slice(0, 1200); if (!q) throw Object.assign(new Error('Escreva a pergunta'), { status: 400 });
   const C = contexto || {}, etapas = (Array.isArray(C.etapas) ? C.etapas : []).slice(0, 12), pipelines = [...(Array.isArray(C.vendedores) ? C.vendedores : []), ...(Array.isArray(C.pipelines) ? C.pipelines : [])].slice(0, 30);
   const hoje = _hojeBR();
-  const sys = `Você é a IA do Funil de Vendas da Atlantyx, dentro do painel. Responde em português do Brasil, curto e direto (no máximo 8 linhas), com os números do CONTEXTO. Nunca invente número: se o dado não está no contexto, diga o que falta e, se uma mudança de filtro resolver, faça a mudança.
+  // v3.685: a IA recebe as outras visões (Todos e cada vendedor) do mesmo período — antes ela só via a visão da tela e ficava
+  // trocando de vendedor para "carregar" os números, sem nunca propor as metas dos dois
+  const semListas = (o, n) => { if (o == null || typeof o !== 'object') return o; if (Array.isArray(o)) return undefined; const r = {}; for (const k in o) { const v = o[k]; if (Array.isArray(v)) continue; r[k] = v && typeof v === 'object' ? (n > 0 ? semListas(v, n - 1) : undefined) : v; } return r; };
+  const atualId = String(C.pipeline?.id || 'todos'), per = C.periodo || {}, outras = {};
+  const visoes = ['todos', ...(Array.isArray(C.vendedores) ? C.vendedores : []).map(v => String(v.id))].filter(id => id !== atualId).slice(0, 4);
+  if (per.tipo && per.ref) await Promise.all(visoes.map(async id => { try {
+    const d = await Promise.race([funilVendas({ tipo: per.tipo, ref: per.ref, ...(id.startsWith('v:') ? { vendedor: id.slice(2) } : { pipeline: 'todos' }) }), new Promise((_, rej) => setTimeout(() => rej(new Error('demorou')), 22000))]);
+    outras[id] = { nome: d.pipeline?.nome, etapas: (d.etapas || []).map(e => semListas(e, 2)), resumo: semListas(d.resumo, 2), meta_base: d.meta_base || null };
+  } catch (e) { outras[id] = { indisponivel: e.message }; } }));
+  let metasPor = null; try { const cad = await _kvFin(_FUNIL_KV); metasPor = cad ? { por: cad.por || null, ticket_medio: cad.ticket_medio || null } : null; } catch (_) {}
+  const sys = `Você é a IA do Funil de Vendas da Atlantyx, dentro do painel. Responde em português do Brasil, curto e direto (no máximo 10 linhas), com os números do CONTEXTO. Nunca invente número: se o dado não está no contexto, diga o que falta e, se uma mudança de filtro resolver, faça a mudança.
 Hoje é ${hoje}.
 Você pode AJUSTAR A TELA devolvendo ações. Ações permitidas:
 - {"tipo":"periodo","periodo":"mes|trimestre|ano","ref":"AAAA-MM | AAAA-Tn | AAAA"} — troca o período (ref opcional = período atual)
@@ -8944,18 +8954,24 @@ Você pode AJUSTAR A TELA devolvendo ações. Ações permitidas:
 - {"tipo":"pipeline","id":"<id>"} — troca a visão; ids válidos: ${JSON.stringify([{ id: 'todos', nome: 'Todos os pipelines' }, ...pipelines.map(p => ({ id: p.id, nome: p.nome }))])}
 - {"tipo":"abrir_etapa","id":"<id da etapa>"} — abre a lista de negócios da etapa
 - {"tipo":"metas","pipeline":"<id da visão>","etapas":{"<id da etapa>":{"qtd_mes":n,"conv_pct":n,"valor_mes":n}},"ticket_medio":n,"motivo":"..."} — PROPÕE mudança nas metas MENSAIS de UMA visão (só os campos que mudam; null limpa). "pipeline" é o id da visão dona das metas (mesmos ids da ação pipeline; cada vendedor e "todos" têm tabelas separadas) — sempre informe. Metas para mais de uma visão (ex.: Ademir e Patricia, ou os vendedores e o total): devolva UMA ação metas para CADA visão, todas na mesma resposta, sem esperar confirmação entre elas. O usuário confirma cada uma com um clique; diga na resposta que são propostas. Meta de quantidade preenchida vale mais que a % de conversão.
-Quando a pergunta depende de outro período, vendedor ou visão, devolva a ação: a tela recarrega e o usuário pergunta de novo com os números novos. Não proponha metas sem o usuário pedir ajuste de meta.
+OUTRAS_VISOES traz os números das demais visões (Todos e cada vendedor) no MESMO período — use-os direto. NUNCA troque de visão para "carregar" dados nem peça para o usuário perguntar de novo por causa de vendedor: você já tem tudo. Só troque de visão quando o usuário pedir para VER outra visão. Se a pergunta depende de outro PERÍODO, aí sim devolva a ação de período e avise.
+METAS — quando o usuário pedir para definir, refazer ou ajustar metas, devolva JÁ NESTA RESPOSTA as ações "metas" completas (uma por visão envolvida: cada vendedor e, se fizer sentido, "todos" com a soma), com TODAS as etapas preenchidas em quantidade/mês E R$/mês. Não responda só com explicação e não adie. Como calcular, de trás para frente:
+1) faturamento/mês de cada visão = objetivo anual ÷ 12, dividido entre os vendedores (em partes iguais, salvo instrução do usuário); "todos" = total.
+2) vendas/mês (etapa de ganho) = faturamento/mês ÷ ticket médio (meta_base.ticket_medio da visão; se não houver, o da visão "todos"; informe o ticket usado).
+3) cada etapa anterior = quantidade da etapa seguinte ÷ taxa de conversão entre elas. Use a conversão cadastrada (metas_cadastradas conv_pct) ou a real da visão quando houver histórico; sem isso, use referência de venda consultiva B2B: lead→qualificado 25%, qualificado→reunião 40%, reunião→proposta 40%, proposta→negociação 60%, negociação→ganho 50% — e diga que são referências.
+4) R$/mês de cada etapa = quantidade × ticket médio. Arredonde quantidades para 1 casa.
+Não proponha metas sem o usuário pedir.
 Responda SOMENTE um JSON: {"resposta":"texto","acoes":[...]}. Sem texto fora do JSON.`;
-  const ctx = JSON.stringify({ estado: { periodo: C.periodo, visao_na_tela: estado.visao, modo_na_tela: estado.modo, pipeline: C.pipeline, vendedor: C.vendedor || null }, etapas, resumo: C.resumo || null, leads: C.leads || null, meta_base: C.meta_base || null, por_pipeline: C.por_pipeline || null, perdidos: C.perdidos || null, pendencias_total: C.total_pendencias ?? null, pendencias_principais: (Array.isArray(C.pendencias) ? C.pendencias : []).slice(0, 20), metas_cadastradas: C.metas_cadastradas || null }).slice(0, 24000);
+  const ctx = JSON.stringify({ estado: { periodo: C.periodo, visao_na_tela: estado.visao, modo_na_tela: estado.modo, pipeline: C.pipeline, vendedor: C.vendedor || null }, etapas, resumo: C.resumo || null, leads: C.leads || null, meta_base: C.meta_base || null, por_pipeline: C.por_pipeline || null, perdidos: C.perdidos || null, pendencias_total: C.total_pendencias ?? null, pendencias_principais: (Array.isArray(C.pendencias) ? C.pendencias : []).slice(0, 20), metas_cadastradas: C.metas_cadastradas || null, OUTRAS_VISOES: outras, metas_cadastradas_por_visao: metasPor }).slice(0, 40000);
   const msgs = [];
   for (const h of (Array.isArray(historico) ? historico : []).slice(-8)) { const role = h?.de === 'ia' ? 'assistant' : 'user', t = String(h?.texto || '').slice(0, 1500); if (!t) continue; if (msgs.length && msgs[msgs.length - 1].role === role) msgs[msgs.length - 1].content += '\n' + t; else msgs.push({ role, content: t }); }
   while (msgs.length && msgs[0].role !== 'user') msgs.shift();
   const ult = 'CONTEXTO (o que está na tela agora):\n' + ctx + '\n\nPERGUNTA: ' + q;
   if (msgs.length && msgs[msgs.length - 1].role === 'user') msgs[msgs.length - 1].content += '\n\n' + ult; else msgs.push({ role: 'user', content: ult });
-  const bruto = await claudeFin(sys, msgs, 1100);
+  const bruto = await claudeFin(sys, msgs, 3000, 70000);
   let o = null; try { const m = bruto.match(/\{[\s\S]*\}/); o = m ? JSON.parse(m[0]) : null; } catch (_) {}
   if (!o || typeof o.resposta !== 'string') return { resposta: bruto.replace(/```(json)?/g, '').trim().slice(0, 2000) || 'Não consegui responder agora.', acoes: [] };
-  return { resposta: o.resposta.slice(0, 2500), acoes: _fnIaAcoes(o.acoes, { etapas, pipelines }) };
+  return { resposta: o.resposta.slice(0, 2500), acoes: _fnIaAcoes(o.acoes, { etapas, pipelines }).filter((a, i, L) => !(a.tipo === 'pipeline' && L.some(x => x.tipo === 'metas'))) }; // com proposta de metas a tela não troca de visão sozinha: troca ao aplicar
 }
 
 async function crmEtapas() {
