@@ -29860,7 +29860,7 @@ async function fatImportarNfse(input) {
       <div class="ph"><div class="pt">🧾 NFS-e importadas · ${d.total} nota(s)</div>
         <span style="font-size:10px;color:var(--t2);">${d.casadas} atrelada(s) a ${d.termos_afetados} termo(s) · ${fmtBRLcompleto(d.valor_casado||0)} · ${d.sem_termo} sem termo · ${d.canceladas} cancelada(s)</span>
         <button class="btn" style="font-size:10px;" onclick="document.getElementById('nfseModal').style.display='none';carregarKanbanFaturamento()">✕</button></div>
-      <div class="pb"><table style="width:100%;border-collapse:collapse;font-size:11px;"><thead><tr style="border-bottom:1px solid var(--bd);">${['','NF','EMISSÃO','TOMADOR','SERVIÇO','LÍQUIDO','TERMO','COMO'].map(h=>`<th style="text-align:left;padding:5px;color:var(--t2);font-size:9px;">${h}</th>`).join('')}</tr></thead>
+      <div class="pb"><table style="width:100%;border-collapse:collapse;font-size:11px;"><thead><tr style="border-bottom:1px solid var(--bd);">${['','NF','EMISSÃO','TOMADOR','SERVIÇO','LÍQUIDO','TERMO','COMO','FATURA NO QUICKBOOKS'].map(h=>`<th style="text-align:left;padding:5px;color:var(--t2);font-size:9px;">${h}</th>`).join('')}</tr></thead>
         <tbody>${(d.notas||[]).map(n => `<tr style="border-bottom:1px solid var(--bd);${n.situacao_casamento==='sem_termo'?'background:rgba(245,185,75,.06);':''}">
           <td style="padding:5px;">${ico(n.situacao_casamento)}</td><td style="padding:5px;font-family:var(--M);">${n.numero}</td>
           <td style="padding:5px;">${(n.emissao||'').split('-').reverse().join('/')}</td>
@@ -29868,7 +29868,8 @@ async function fatImportarNfse(input) {
           <td style="padding:5px;font-family:var(--M);">${fmtBRLcompleto(n.valor_servico)}</td>
           <td style="padding:5px;font-family:var(--M);">${fmtBRLcompleto(n.valor_liquido||0)}${n.retencoes?`<div style="font-size:9px;color:var(--t3);">ret. ${fmtBRLcompleto(n.retencoes)}</div>`:''}</td>
           <td style="padding:5px;">${n.termo ? `<a href="#" onclick="event.preventDefault();document.getElementById('nfseModal').style.display='none';abrirDetalheTermo('${n.termo_id}')" style="color:var(--gold);font-weight:600;">📋 ${n.termo}</a><div style="font-size:9px;color:var(--t3);">${n.empresa||''}</div>` : n.situacao_casamento==='cancelada' ? '<span style="color:var(--t3);">cancelada</span>' : '<span style="color:var(--gold);">sem termo correspondente</span>'}</td>
-          <td style="padding:5px;font-size:10px;color:var(--t2);">${n.via||''}</td></tr>`).join('')}</tbody></table>
+          <td style="padding:5px;font-size:10px;color:var(--t2);">${n.via||''}</td>
+          <td style="padding:5px;font-size:10px;">${!n.qb ? '<span style="color:var(--t3);">—</span>' : n.qb.erro ? '<span style="color:var(--red);">não gerada: ' + _dsE(n.qb.erro) + '</span>' : n.qb.ja_lancado ? 'já tinha a fatura ' + _dsE(n.qb.qb_invoice_doc || n.qb.qb_invoice_id) : n.qb.ja_existia ? 'fatura ' + _dsE(n.qb.qb_invoice_doc) + ' já existia — vinculada' : '<span style="color:var(--green);">✓ fatura ' + _dsE(n.qb.qb_invoice_doc) + '</span><div style="font-size:9px;color:var(--t3);">' + fmtBRLcompleto(n.qb.valor) + (n.qb.retencao > 0 ? ' − ' + fmtBRLcompleto(n.qb.retencao) : '') + ' = ' + fmtBRLcompleto(n.qb.valor_fatura) + ' · vence ' + String(n.qb.vencimento || '').split('-').reverse().join('/') + '</div>'}</td></tr>`).join('')}</tbody></table>
         <div style="font-size:10px;color:var(--t3);margin-top:10px;line-height:1.6;">Casamento por CNPJ do tomador + valor (serviço ou líquido, ±2%). "Sem termo" = nota emitida sem termo no sistema, ou termo cuja empresa está sem CNPJ e com nome diferente do tomador.</div>
       </div></div>`;
   } catch (e) { toast('Erro: ' + e.message, 'error'); alert(e.message); }
@@ -37776,7 +37777,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.685] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.686] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -37792,7 +37793,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.685';
+window.__ATX_BUILD_ID__ = 'ATX-v3.686';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 setTimeout(() => { try { if (/^#?$/.test(location.hash) && document.getElementById('page-dash')?.classList.contains('active')) nav('s0assuntos', document.querySelector('.sbi[onclick*="s0assuntos"]')); } catch (_) {} }, 600);
 

@@ -283,6 +283,7 @@ function parseNfseXml(xml) {
 // Casa cada NFS-e com uma empresa de termo: CNPJ do tomador + valor (±2% ou líquido) + período.
 // Grava nf_numero / nf_valor / nf_data na empresa e registra em termos_notas_encontradas.
 async function nfseImportar({ xml, aplicar = true } = {}) {
+  const _t0 = Date.now();
   if (!xml) throw new Error('Envie o conteúdo do XML (lote ou nota única)');
   const notas = parseNfseXml(xml);
   if (!notas.length) throw new Error('Nenhuma NFS-e reconhecida no XML — confira se é o XML exportado do emissor nacional (padrão NFS-e gov.br).');
@@ -323,6 +324,10 @@ async function nfseImportar({ xml, aplicar = true } = {}) {
         try { await recalcularNf(melhor.e.termo_id); } catch (_) {}
         try { const ret = RET.retidoDaNota(n); if (ret > 0) await _retNfGravar(melhor.e.id, { retido: ret, nf: n.numero, bruto: n.valor_servico, liquido: n.valor_liquido }); } catch (_) {} // v3.246
         item.gravada = true;
+        // v3.685: nota importada pelo XML também gera a fatura no QuickBooks na hora (mesma regra do upload no termo);
+        // com muitas notas, o que não couber no tempo da chamada fica para o botão de lançar do termo
+        if (Date.now() - _t0 < 40000) { try { item.qb = await termoEmpresaLancarQb({ empresa_id: melhor.e.id }); } catch (err) { item.qb = { erro: err.message }; } }
+        else item.qb = { erro: 'não deu tempo nesta importação — use "Lançar no QuickBooks" no termo' };
       }
       resultado.push(item);
     } else resultado.push({ ...n, situacao_casamento: 'sem_termo' });
