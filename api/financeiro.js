@@ -219,6 +219,8 @@ async function handler(req, res) {
       funil_contatos:        () => funilContatos(params),
       funil_metas_ler:       () => funilMetasLer(),
       funil_metas_salvar:    () => funilMetasSalvar(params),
+      funil_metas_ajustar:   () => funilMetasAjustar(params), // v3.682
+      funil_ia:              () => funilIA(params), // v3.682
       // v3.105: incluir / excluir lançamento futuro direto da tela do fluxo — grava no QuickBooks
       fluxo_lancamento_excluir: () => fluxoLancamentoExcluir(params),
       fluxo_lancamento_incluir: () => fluxoLancamentoIncluir(params),
@@ -8901,6 +8903,60 @@ async function funilMetasSalvar({ pipeline, etapas, ticket_medio } = {}) {
   await _kvFinSet(_FUNIL_KV, reg); return { ok: true, metas: reg };
 }
 async function funilMetasLer() { return { metas: (await _kvFin(_FUNIL_KV).catch(() => null)) || null }; }
+// v3.682: ajuste PARCIAL das metas de uma visão (vem da conversa com a IA do funil, depois do clique de confirmação):
+// só as etapas e campos informados mudam; o resto da tabela daquela visão fica como está. null/0 limpa o campo.
+async function funilMetasAjustar({ pipeline, etapas, ticket_medio } = {}) {
+  if (!pipeline) throw new Error('pipeline obrigatório');
+  const ant = (await _kvFin(_FUNIL_KV).catch(() => null)) || {}, atual = (ant.por && ant.por[String(pipeline)]) || (ant.pipeline === String(pipeline) ? ant.etapas : null) || {};
+  const junto = {}; for (const [k, v] of Object.entries(atual)) junto[k] = { ...v };
+  for (const [k, v] of Object.entries(etapas || {})) { const b = junto[String(k)] || {}; for (const c of ['qtd_mes', 'valor_mes', 'conv_pct']) if (v && c in v) b[c] = v[c]; junto[String(k)] = b; }
+  return funilMetasSalvar({ pipeline, etapas: junto, ticket_medio: ticket_medio !== undefined ? ticket_medio : ant.ticket_medio });
+}
+// v3.682: IA do funil — responde perguntas com os números que estão na tela e devolve AJUSTES para a tela aplicar
+// (período, visão, vendedor/pipeline, R$ × quantidade, abrir etapa) e PROPOSTA de metas (só grava com o clique do usuário).
+export function _fnIaAcoes(lista, { etapas = [], pipelines = [] } = {}) {
+  const idsE = new Set(etapas.map(e => String(e.id))), idsP = new Set(['todos', ...pipelines.map(p => String(p.id))]), out = [];
+  for (const a of Array.isArray(lista) ? lista.slice(0, 10) : []) { if (!a || typeof a !== 'object') continue;
+    if (a.tipo === 'periodo' && ['mes', 'trimestre', 'ano'].includes(a.periodo) && (a.ref == null || { mes: /^\d{4}-\d{2}$/, trimestre: /^\d{4}-T[1-4]$/, ano: /^\d{4}$/ }[a.periodo].test(String(a.ref)))) out.push({ tipo: 'periodo', periodo: a.periodo, ref: a.ref ? String(a.ref) : null });
+    else if (a.tipo === 'visao' && ['periodo', 'agora'].includes(a.visao)) out.push({ tipo: 'visao', visao: a.visao });
+    else if (a.tipo === 'modo' && ['valor', 'qtd'].includes(a.modo)) out.push({ tipo: 'modo', modo: a.modo });
+    else if (a.tipo === 'pipeline' && idsP.has(String(a.id))) out.push({ tipo: 'pipeline', id: String(a.id) });
+    else if (a.tipo === 'abrir_etapa' && idsE.has(String(a.id))) out.push({ tipo: 'abrir_etapa', id: String(a.id) });
+    else if (a.tipo === 'metas' && a.etapas && typeof a.etapas === 'object') { const et = {};
+      for (const [k, v] of Object.entries(a.etapas)) { if (!idsE.has(String(k)) || !v || typeof v !== 'object') continue; const o = {};
+        for (const c of ['qtd_mes', 'valor_mes', 'conv_pct']) if (c in v) { const n = v[c] == null ? null : Number(v[c]); if (n == null || (Number.isFinite(n) && n >= 0 && (c !== 'conv_pct' || n <= 100))) o[c] = n; }
+        if (Object.keys(o).length) et[String(k)] = o; }
+      const tk = a.ticket_medio == null ? undefined : Number(a.ticket_medio);
+      if (Object.keys(et).length || (tk > 0)) out.push({ tipo: 'metas', etapas: et, ...(tk > 0 ? { ticket_medio: tk } : {}), motivo: String(a.motivo || '').slice(0, 300) }); }
+  }
+  return out;
+}
+async function funilIA({ pergunta, historico = [], contexto = {}, estado = {} } = {}) {
+  const q = String(pergunta || '').trim().slice(0, 1200); if (!q) throw Object.assign(new Error('Escreva a pergunta'), { status: 400 });
+  const C = contexto || {}, etapas = (Array.isArray(C.etapas) ? C.etapas : []).slice(0, 12), pipelines = [...(Array.isArray(C.vendedores) ? C.vendedores : []), ...(Array.isArray(C.pipelines) ? C.pipelines : [])].slice(0, 30);
+  const hoje = _hojeBR();
+  const sys = `Você é a IA do Funil de Vendas da Atlantyx, dentro do painel. Responde em português do Brasil, curto e direto (no máximo 8 linhas), com os números do CONTEXTO. Nunca invente número: se o dado não está no contexto, diga o que falta e, se uma mudança de filtro resolver, faça a mudança.
+Hoje é ${hoje}.
+Você pode AJUSTAR A TELA devolvendo ações. Ações permitidas:
+- {"tipo":"periodo","periodo":"mes|trimestre|ano","ref":"AAAA-MM | AAAA-Tn | AAAA"} — troca o período (ref opcional = período atual)
+- {"tipo":"visao","visao":"periodo|agora"} — "periodo" = entradas no período (comparado com a meta); "agora" = estoque aberto de qualquer data
+- {"tipo":"modo","modo":"valor|qtd"} — R$ ou quantidade
+- {"tipo":"pipeline","id":"<id>"} — troca a visão; ids válidos: ${JSON.stringify([{ id: 'todos', nome: 'Todos os pipelines' }, ...pipelines.map(p => ({ id: p.id, nome: p.nome }))])}
+- {"tipo":"abrir_etapa","id":"<id da etapa>"} — abre a lista de negócios da etapa
+- {"tipo":"metas","etapas":{"<id da etapa>":{"qtd_mes":n,"conv_pct":n,"valor_mes":n}},"ticket_medio":n,"motivo":"..."} — PROPÕE mudança nas metas MENSAIS da visão atual (só os campos que mudam; null limpa). O usuário confirma com um clique; diga na resposta que é uma proposta. Meta de quantidade preenchida vale mais que a % de conversão.
+Quando a pergunta depende de outro período, vendedor ou visão, devolva a ação: a tela recarrega e o usuário pergunta de novo com os números novos. Não proponha metas sem o usuário pedir ajuste de meta.
+Responda SOMENTE um JSON: {"resposta":"texto","acoes":[...]}. Sem texto fora do JSON.`;
+  const ctx = JSON.stringify({ estado: { periodo: C.periodo, visao_na_tela: estado.visao, modo_na_tela: estado.modo, pipeline: C.pipeline, vendedor: C.vendedor || null }, etapas, resumo: C.resumo || null, leads: C.leads || null, meta_base: C.meta_base || null, por_pipeline: C.por_pipeline || null, perdidos: C.perdidos || null, pendencias_total: C.total_pendencias ?? null, pendencias_principais: (Array.isArray(C.pendencias) ? C.pendencias : []).slice(0, 20), metas_cadastradas: C.metas_cadastradas || null }).slice(0, 24000);
+  const msgs = [];
+  for (const h of (Array.isArray(historico) ? historico : []).slice(-8)) { const role = h?.de === 'ia' ? 'assistant' : 'user', t = String(h?.texto || '').slice(0, 1500); if (!t) continue; if (msgs.length && msgs[msgs.length - 1].role === role) msgs[msgs.length - 1].content += '\n' + t; else msgs.push({ role, content: t }); }
+  while (msgs.length && msgs[0].role !== 'user') msgs.shift();
+  const ult = 'CONTEXTO (o que está na tela agora):\n' + ctx + '\n\nPERGUNTA: ' + q;
+  if (msgs.length && msgs[msgs.length - 1].role === 'user') msgs[msgs.length - 1].content += '\n\n' + ult; else msgs.push({ role: 'user', content: ult });
+  const bruto = await claudeFin(sys, msgs, 1100);
+  let o = null; try { const m = bruto.match(/\{[\s\S]*\}/); o = m ? JSON.parse(m[0]) : null; } catch (_) {}
+  if (!o || typeof o.resposta !== 'string') return { resposta: bruto.replace(/```(json)?/g, '').trim().slice(0, 2000) || 'Não consegui responder agora.', acoes: [] };
+  return { resposta: o.resposta.slice(0, 2500), acoes: _fnIaAcoes(o.acoes, { etapas, pipelines }) };
+}
 
 async function crmEtapas() {
   const d = await _hs('/crm/v3/pipelines/deals');

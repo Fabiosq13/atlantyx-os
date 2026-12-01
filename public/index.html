@@ -1386,6 +1386,8 @@ html[data-theme="light"]{--fv2-s1:#2a78d6;--fv2-s1b:#9ec5f4;--fv2-s2:#eb6834;--f
           <button class="btn btn-g" style="font-size:9px;padding:3px 9px;" onclick="funilMetasEditar()">&#9998; Metas por etapa</button>
           <button class="btn btn-g" style="font-size:9px;padding:3px 9px;" onclick="funilCarregar(true)">&#8635;</button>
         </div></div>
+      <!-- v3.682: IA do funil — perguntas e ajustes da tela pela conversa -->
+      <div id="funilIA" style="padding:10px 14px;border-bottom:1px solid var(--bd);"></div>
       <div class="pb" id="funilCorpo"><div class="fv2-load">Abra esta aba para carregar o funil do HubSpot…</div></div>
     </div>
     <div>
@@ -34216,7 +34218,72 @@ async function funilCarregar(forcar) {
   catch (e) { if (c) c.innerHTML = '<div class="fv2-erro">Não consegui montar o funil: ' + _fnE(e.message) + '</div>'; const pc = document.getElementById('pendCorpo'); if (pc) pc.innerHTML = '<div class="fv2-erro">' + _fnE(e.message) + '</div>'; }
   _fn.carregando = false; funilRender(); pendRender(); try { vendasCardsRender(); } catch (_) {} // v3.355
 }
+// ═══ v3.682 · IA DO FUNIL — conversa aberta na tela: responde com os números do funil e ajusta a tela (período, visão,
+// vendedor/pipeline, R$ × quantidade, abrir etapa). Mudança de META vem como proposta e só grava no clique.
+let _fnIa = { msgs: [], ocupado: false, aberto: (() => { try { return localStorage.getItem('atx_funil_ia') !== '0'; } catch (_) { return true; } })(), seq: 0 };
+const _fnIaSug = ['Onde o funil está mais longe da meta?', 'Mostre o trimestre da Patricia em quantidade', 'Quais negócios estão parados há mais tempo?', 'Quantas reuniões faltam para bater a meta do mês?', 'Ajuste a meta de reuniões para 20 por mês'];
+function _fnIaSemListas(o, n) { if (o == null || typeof o !== 'object') return o; if (Array.isArray(o)) return undefined; const r = {}; for (const k in o) { const v = o[k]; if (Array.isArray(v)) continue; r[k] = v && typeof v === 'object' ? (n > 0 ? _fnIaSemListas(v, n - 1) : undefined) : v; } return r; }
+function funilIaAbrir(v) { _fnIa.aberto = v; try { localStorage.setItem('atx_funil_ia', v ? '1' : '0'); } catch (_) {} funilIaRender(); }
+function funilIaRender() {
+  const box = document.getElementById('funilIA'); if (!box) return;
+  const cab = '<div style="display:flex;align-items:center;gap:8px;"><b style="font-size:12px;">🤖 IA do funil</b><span style="font-size:10px;color:var(--t3);">pergunte sobre os números ou peça ajustes — período, vendedor, visão, metas</span>'
+    + (_fnIa.msgs.length ? '<button class="btn btn-g" style="margin-left:auto;font-size:9px;padding:2px 8px;" onclick="_fnIa.msgs=[];funilIaRender()">Limpar conversa</button>' : '<span style="margin-left:auto;"></span>')
+    + '<button class="btn btn-g" style="font-size:9px;padding:2px 8px;" onclick="funilIaAbrir(' + (_fnIa.aberto ? 'false' : 'true') + ')">' + (_fnIa.aberto ? 'Recolher' : 'Abrir') + '</button></div>';
+  if (!_fnIa.aberto) { box.innerHTML = cab; return; }
+  const nomeE = id => ((_fn.dados?.etapas || []).find(e => String(e.id) === String(id)) || {}).nome || id;
+  const rotA = a => a.tipo === 'periodo' ? 'período: ' + ({ mes: 'mês', trimestre: 'trimestre', ano: 'ano' }[a.periodo]) + (a.ref ? ' ' + a.ref : ' atual') : a.tipo === 'visao' ? (a.visao === 'agora' ? 'visão: estoque aberto' : 'visão: entradas no período') : a.tipo === 'modo' ? (a.modo === 'qtd' ? 'em quantidade' : 'em R$') : a.tipo === 'pipeline' ? 'visão: ' + (a.nome || a.id) : a.tipo === 'abrir_etapa' ? 'abriu a etapa ' + nomeE(a.id) : '';
+  const meta = (m) => { const p = m.metas; if (!p) return '';
+    const linhas = Object.entries(p.etapas || {}).map(([id, v]) => '<tr><td style="padding:2px 8px 2px 0;">' + _fnE(nomeE(id)) + '</td><td style="padding:2px 8px;">' + ['qtd_mes', 'conv_pct', 'valor_mes'].filter(c => c in v).map(c => ({ qtd_mes: 'quantidade/mês', conv_pct: '% de conversão', valor_mes: 'R$/mês' }[c]) + ': <b>' + (v[c] == null ? 'limpar' : c === 'valor_mes' ? _fnRc(v[c]) : c === 'conv_pct' ? v[c] + '%' : v[c]) + '</b>').join(' · ') + '</td></tr>').join('');
+    return '<div style="margin-top:6px;padding:8px 10px;border:1px solid var(--gold);border-radius:7px;font-size:10.5px;"><b style="color:var(--gold);">Proposta de metas — ' + _fnE(p.pipeline_nome || '') + '</b>' + (p.motivo ? '<div style="color:var(--t2);margin:2px 0 4px;">' + _fnE(p.motivo) + '</div>' : '')
+      + '<table style="font-size:10.5px;">' + linhas + (p.ticket_medio ? '<tr><td style="padding:2px 8px 2px 0;">Ticket médio</td><td style="padding:2px 8px;"><b>' + _fnRc(p.ticket_medio) + '</b></td></tr>' : '') + '</table>'
+      + (p.estado === 'aplicada' ? '<div style="color:var(--green);margin-top:4px;">✓ Metas aplicadas</div>' : p.estado === 'descartada' ? '<div style="color:var(--t3);margin-top:4px;">Descartada</div>'
+        : '<div style="margin-top:6px;display:flex;gap:6px;"><button class="btn btn-gn" style="font-size:10px;" onclick="funilIaMetas(' + m.id + ',true)">Aplicar estas metas</button><button class="btn btn-g" style="font-size:10px;" onclick="funilIaMetas(' + m.id + ',false)">Descartar</button></div>') + '</div>'; };
+  const conv = _fnIa.msgs.map(m => m.de === 'eu' ? '<div style="display:flex;justify-content:flex-end;margin:5px 0;"><div style="max-width:78%;background:var(--bg4);border:1px solid var(--bd);border-radius:9px;padding:6px 10px;font-size:11px;">' + _fnE(m.texto) + '</div></div>'
+    : '<div style="margin:5px 0;max-width:88%;"><div style="font-size:11px;line-height:1.55;white-space:pre-wrap;">' + (m.erro ? '<span style="color:var(--red);">' + _fnE(m.texto) + '</span>' : _fnE(m.texto)) + '</div>'
+      + ((m.acoes || []).filter(a => a.tipo !== 'metas').length ? '<div style="font-size:9.5px;color:var(--blue);margin-top:3px;">↻ Tela ajustada — ' + m.acoes.filter(a => a.tipo !== 'metas').map(rotA).map(_fnE).join(' · ') + '</div>' : '') + meta(m) + '</div>').join('');
+  const vazio = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 2px;">' + _fnIaSug.map((t, i) => '<button class="btn btn-g" style="font-size:10px;padding:3px 9px;" onclick="funilIaEnviar(_fnIaSug[' + i + '])">' + _fnE(t) + '</button>').join('') + '</div>';
+  const antes = document.getElementById('funilIaTxt'), rascunho = antes ? antes.value : '', foco = antes && document.activeElement === antes;
+  box.innerHTML = cab + (_fnIa.msgs.length ? '<div id="funilIaConv" style="max-height:260px;overflow:auto;margin:8px 0 4px;padding-right:4px;">' + conv + (_fnIa.ocupado ? '<div style="font-size:10.5px;color:var(--t3);margin:5px 0;">Analisando o funil…</div>' : '') + '</div>' : vazio)
+    + '<div style="display:flex;gap:6px;margin-top:6px;"><input class="fi" id="funilIaTxt" style="flex:1;font-size:11.5px;" placeholder="Pergunte ou peça um ajuste (ex.: mostre o ano do Ademir em quantidade)" onkeydown="if(event.key===\'Enter\')funilIaEnviar()" ' + (_fnIa.ocupado ? 'disabled' : '') + '/><button class="btn btn-p" style="font-size:10.5px;" onclick="funilIaEnviar()" ' + (_fnIa.ocupado ? 'disabled' : '') + '>Perguntar</button></div>';
+  const t = document.getElementById('funilIaTxt'); if (t) { t.value = rascunho; if (foco) t.focus(); } const cv = document.getElementById('funilIaConv'); if (cv) cv.scrollTop = cv.scrollHeight;
+}
+async function funilIaEnviar(txt) {
+  if (_fnIa.ocupado) return; const inp = document.getElementById('funilIaTxt'), q = String(txt || inp?.value || '').trim(); if (!q) return;
+  const D = _fn.dados; if (!D || D.indisponivel || !D.etapas) return toast('Carregue o funil primeiro', 'error');
+  if (inp) inp.value = '';
+  const historico = _fnIa.msgs.filter(m => !m.erro).slice(-8).map(m => ({ de: m.de === 'eu' ? 'eu' : 'ia', texto: m.texto }));
+  _fnIa.msgs.push({ id: ++_fnIa.seq, de: 'eu', texto: q }); _fnIa.ocupado = true; funilIaRender();
+  try {
+    let metasCad = null; try { const cad = (await finApi('funil_metas_ler')).metas; metasCad = cad ? { etapas: (cad.por && cad.por[D.pipeline.id]) || (cad.pipeline === D.pipeline.id ? cad.etapas : null) || null, ticket_medio: cad.ticket_medio || null } : null; } catch (_) {}
+    const contexto = { periodo: D.periodo, pipeline: D.pipeline, vendedor: D.vendedor, vendedores: D.vendedores, pipelines: D.pipelines, etapas: (D.etapas || []).map(e => _fnIaSemListas(e, 2)), resumo: _fnIaSemListas(D.resumo, 2), leads: _fnIaSemListas(D.leads, 2), meta_base: D.meta_base, por_pipeline: D.por_pipeline, perdidos: _fnIaSemListas(D.perdidos, 1),
+      total_pendencias: D.total_pendencias, pendencias: (D.pendencias || []).slice(0, 20).map(p => ({ nome: p.nome, valor: p.valor, etapa: p.etapa, dias_na_etapa: p.dias_na_etapa, fechamento: p.fechamento, motivos: (p.motivos || []).map(x => x.t || x.k) })), metas_cadastradas: metasCad };
+    const r = await finApi('funil_ia', { pergunta: q, historico, contexto, estado: { visao: _fn.visao, modo: _fn.modo } }, { timeoutMs: 58000 });
+    const nomes = Object.fromEntries([['todos', 'Todos os pipelines'], ...(D.vendedores || []).map(v => [v.id, v.nome]), ...(D.pipelines || []).map(p => [p.id, p.nome])]);
+    const acoes = (r.acoes || []).map(a => a.tipo === 'pipeline' ? { ...a, nome: nomes[a.id] } : a), pm = acoes.find(a => a.tipo === 'metas');
+    _fnIa.msgs.push({ id: ++_fnIa.seq, de: 'ia', texto: r.resposta || '', acoes, metas: pm ? { ...pm, pipeline: D.pipeline.id, pipeline_nome: D.pipeline.nome, estado: 'pendente' } : null });
+    _fnIa.ocupado = false; funilIaRender(); await funilIaAplicar(acoes);
+  } catch (e) { _fnIa.msgs.push({ id: ++_fnIa.seq, de: 'ia', erro: true, texto: 'Não consegui responder: ' + e.message }); _fnIa.ocupado = false; funilIaRender(); }
+}
+// aplica na tela os ajustes pedidos na conversa: filtros primeiro (uma recarga só), depois visão/modo e, por fim, abre a etapa
+async function funilIaAplicar(acoes) {
+  let recarregar = false;
+  for (const a of acoes) {
+    if (a.tipo === 'periodo') { _fn.tipo = a.periodo; document.querySelectorAll('#funilTipo button').forEach(b => b.classList.toggle('on', b.dataset.t === a.periodo)); const sel = document.getElementById('funilRef'); if (sel) { sel.dataset.tipo = ''; _funilSelRef();
+        if (a.ref && [...sel.options].some(o => o.value === a.ref)) sel.value = a.ref; else if (a.ref) toast('Período ' + a.ref + ' fora da lista do funil; mostrando o período atual', 'info'); } recarregar = true; }
+    if (a.tipo === 'pipeline') { _fn.pipe = a.id; try { localStorage.setItem('atx_funil_pipe', a.id); } catch (_) {} recarregar = true; }
+  }
+  if (recarregar) { for (let i = 0; i < 100 && _fn.carregando; i++) await new Promise(r => setTimeout(r, 300)); await funilCarregar(true); }
+  for (const a of acoes) { if (a.tipo === 'visao') funilVisao(a.visao); if (a.tipo === 'modo') funilModo(a.modo); }
+  const ab = acoes.find(a => a.tipo === 'abrir_etapa'); if (ab) { try { await funilFaixa(ab.id); } catch (_) {} }
+}
+async function funilIaMetas(id, aplicar) {
+  const m = _fnIa.msgs.find(x => x.id === id), p = m?.metas; if (!p || p.estado !== 'pendente') return;
+  if (!aplicar) { p.estado = 'descartada'; return funilIaRender(); }
+  try { await finApi('funil_metas_ajustar', { pipeline: p.pipeline, etapas: p.etapas, ...(p.ticket_medio ? { ticket_medio: p.ticket_medio } : {}) }); p.estado = 'aplicada'; funilIaRender(); toast('Metas do funil ajustadas', 'success'); funilCarregar(true); }
+  catch (e) { toast('Erro: ' + e.message, 'error'); }
+}
 function funilRender() {
+  try { if (!document.getElementById('funilIaTxt') && !document.getElementById('funilIA')?.firstChild) funilIaRender(); } catch (_) {}
   // v3.241: funil remodelado — resumo executivo, pipeline aberto agora × entradas no período, todos os pipelines juntos
   const D = _fn.dados, c = document.getElementById('funilCorpo'); if (!D || !c) return;
   if (D.indisponivel) { c.innerHTML = '<div class="fv2-erro">' + _fnE(D.indisponivel) + '</div>'; return; }
@@ -37695,7 +37762,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.681] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.682] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -37711,7 +37778,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.681';
+window.__ATX_BUILD_ID__ = 'ATX-v3.682';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 setTimeout(() => { try { if (/^#?$/.test(location.hash) && document.getElementById('page-dash')?.classList.contains('active')) nav('s0assuntos', document.querySelector('.sbi[onclick*="s0assuntos"]')); } catch (_) {} }, 600);
 
