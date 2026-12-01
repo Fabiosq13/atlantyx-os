@@ -1379,7 +1379,7 @@ html[data-theme="light"]{--fv2-s1:#2a78d6;--fv2-s1b:#9ec5f4;--fv2-s2:#eb6834;--f
         <span id="funilMeta" style="display:none;"></span>
         <div style="margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
           <select class="fsel" id="funilPipe" style="font-size:10px;width:auto;max-width:200px;padding:2px 6px;" onchange="funilPipe(this.value)" aria-label="Pipeline"><option value="todos">Todos os pipelines</option></select>
-          <div class="seg" id="funilVisao"><button class="on" data-v="agora" onclick="funilVisao('agora')" title="Negócios abertos em cada etapa agora">Pipeline agora</button><button data-v="periodo" onclick="funilVisao('periodo')" title="Negócios que entraram em cada etapa no período">Entradas no período</button></div>
+          <div class="seg" id="funilVisao"><button class="on" data-v="periodo" onclick="funilVisao('periodo')" title="Só o que ENTROU em cada etapa dentro do período escolhido — é o número comparado com a meta">Entradas no período</button><button data-v="agora" onclick="funilVisao('agora')" title="Tudo o que está aberto em cada etapa hoje, de QUALQUER data — não entra na conta da meta">Estoque aberto (qualquer data)</button></div>
           <div class="seg" id="funilTipo"><button class="on" data-t="mes" onclick="funilTipo('mes')">Mês</button><button data-t="trimestre" onclick="funilTipo('trimestre')">Trimestre</button><button data-t="ano" onclick="funilTipo('ano')">Ano</button></div>
           <select class="fsel" id="funilRef" style="font-size:10px;width:auto;padding:2px 6px;" onchange="funilCarregar()"></select>
           <div class="seg" id="funilModo"><button class="on" data-m="valor" onclick="funilModo('valor')">R$</button><button data-m="qtd" onclick="funilModo('qtd')">Quantidade</button></div>
@@ -34097,7 +34097,7 @@ function dashAba(a) {
   if ((a === 'vendas' || a === 'pendencias') && !_fn.dados && !_fn.carregando) funilCarregar();
   else if (a === 'vendas' || a === 'pendencias') { funilRender(); pendRender(); }
 }
-let _fn = { tipo: 'mes', modo: 'valor', grupo: '', dados: null, carregando: false, em: 0, visao: 'agora', pipe: (() => { try { return localStorage.getItem('atx_funil_pipe') || 'todos'; } catch (_) { return 'todos'; } })() };
+let _fn = { tipo: 'mes', modo: 'valor', grupo: '', dados: null, carregando: false, em: 0, visao: 'periodo' /* v3.676: abre nas entradas do período, que é o que se compara com a meta */, pipe: (() => { try { return localStorage.getItem('atx_funil_pipe') || 'todos'; } catch (_) { return 'todos'; } })() };
 function funilVisao(v) { _fn.visao = v; document.querySelectorAll('#funilVisao button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); funilRender(); }
 function funilPipe(p) { _fn.pipe = p || 'todos'; try { localStorage.setItem('atx_funil_pipe', _fn.pipe); } catch (_) {} funilCarregar(true); }
 const _fnR = v => { v = Number(v) || 0; const a = Math.abs(v); return 'R$ ' + (a >= 1e6 ? (v / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' mi' : a >= 1e4 ? Math.round(v / 1e3).toLocaleString('pt-BR') + ' mil' : v.toLocaleString('pt-BR', { maximumFractionDigits: 0 })); };
@@ -34120,8 +34120,8 @@ async function funilCarregar(forcar) {
   if (_fn.carregando) return; _funilSelRef();
   const ref = document.getElementById('funilRef')?.value || _funilAtual(_fn.tipo);
   _fn.carregando = true; const c = document.getElementById('funilCorpo'); if (c && (!_fn.dados || forcar)) c.innerHTML = '<div class="fv2-load">Lendo os negócios do HubSpot…</div>';
-  try { _fn.dados = await finApi('funil_vendas', { tipo: _fn.tipo, ref, pipeline: _fn.pipe }, { timeoutMs: 58000 }); _fn.em = Date.now();
-    const ps = document.getElementById('funilPipe'); if (ps && _fn.dados?.pipelines) { ps.innerHTML = '<option value="todos">Todos os pipelines</option>' + _fn.dados.pipelines.map(p => '<option value="' + _fnE(p.id) + '">' + _fnE(p.nome) + '</option>').join(''); ps.value = _fn.dados.pipeline?.id || 'todos'; } }
+  try { _fn.dados = await finApi('funil_vendas', { tipo: _fn.tipo, ref, ...(/^v:/.test(_fn.pipe || '') ? { vendedor: _fn.pipe.slice(2) } : { pipeline: _fn.pipe }) }, { timeoutMs: 58000 }); _fn.em = Date.now();
+    const ps = document.getElementById('funilPipe'); if (ps && _fn.dados?.pipelines) { ps.innerHTML = '<option value="todos">Todos os pipelines</option>' + (_fn.dados.vendedores || []).map(v => '<option value="' + _fnE(v.id) + '">👤 ' + _fnE(v.nome) + '</option>').join('') + _fn.dados.pipelines.map(p => '<option value="' + _fnE(p.id) + '">' + _fnE(p.nome) + '</option>').join(''); ps.value = _fn.dados.pipeline?.id || 'todos'; } }
   catch (e) { if (c) c.innerHTML = '<div class="fv2-erro">Não consegui montar o funil: ' + _fnE(e.message) + '</div>'; const pc = document.getElementById('pendCorpo'); if (pc) pc.innerHTML = '<div class="fv2-erro">' + _fnE(e.message) + '</div>'; }
   _fn.carregando = false; funilRender(); pendRender(); try { vendasCardsRender(); } catch (_) {} // v3.355
 }
@@ -34304,7 +34304,7 @@ async function funilMetasSugerir() {
 async function funilMetasEditar() {
   const D = _fn.dados; if (!D?.etapas) return toast('Carregue o funil primeiro', 'error');
   let cad = null; try { cad = (await finApi('funil_metas_ler')).metas; } catch (_) {}
-  const et = (cad && cad.pipeline === D.pipeline.id ? cad.etapas : {}) || {}, mesesP = { mes: 1, trimestre: 3, ano: 12 }[D.periodo.tipo] || 1;
+  const et = (cad && ((cad.por && cad.por[D.pipeline.id]) || (cad.pipeline === D.pipeline.id ? cad.etapas : null))) || {}, mesesP = { mes: 1, trimestre: 3, ano: 12 }[D.periodo.tipo] || 1;
   document.getElementById('fnModal')?.remove();
   const m = document.createElement('div'); m.id = 'fnModal'; m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:30px 12px;overflow:auto;';
   m.innerHTML = '<div class="panel" style="max-width:640px;width:100%;"><div style="display:flex;align-items:center;"><b style="font-size:13px;">✎ Metas do funil — por mês</b><button class="btn btn-gn" style="margin-left:auto;font-size:10px;" onclick="funilMetasSugerir()" title="Monta o funil inteiro de trás para frente: meta de faturamento do Planejamento ÷ ticket médio = vendas; depois as conversões (seu histórico do ano combinado com a referência de empresas parecidas)">✨ Sugerir funil pela meta</button><button class="btn btn-p" style="margin-left:6px;font-size:10px;" onclick="funilMetasAplicar()" title="Calcula o funil pela meta de faturamento do mês, o ticket e as conversões de mercado e já salva">⚡ Aplicar e salvar</button><button class="btn btn-g" style="margin-left:6px;font-size:10px;" onclick="document.getElementById(\'fnModal\').remove()">✕</button></div>'
@@ -37604,7 +37604,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.675] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.676] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -37620,7 +37620,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.675';
+window.__ATX_BUILD_ID__ = 'ATX-v3.676';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 setTimeout(() => { try { if (/^#?$/.test(location.hash) && document.getElementById('page-dash')?.classList.contains('active')) nav('s0assuntos', document.querySelector('.sbi[onclick*="s0assuntos"]')); } catch (_) {} }, 600);
 

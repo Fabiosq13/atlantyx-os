@@ -8719,13 +8719,18 @@ function _fnMacroDe(e, idx, total) {
   const p = e.probabilidade; if (p != null) return p < 0.15 ? 'm_prospeccao' : p < 0.25 ? 'm_qualificado' : p < 0.4 ? 'm_reuniao' : p < 0.7 ? 'm_proposta' : 'm_negociacao';
   return _FN_MACROS[Math.min(4, Math.floor(idx / Math.max(1, total - 1) * 5))].id;
 }
-async function funilVendas({ tipo, ref, pipeline } = {}) {
+// v3.676: FUNIL POR VENDEDOR — Patricia = pipeline(s) da WX; Ademir = os demais. Mesma regra da Floresta (nome do pipeline contém "WX").
+const _FN_RX_WX = /\bwx\b|well\s*connect|wxc/i;
+const _FN_VEND = { ademir: 'Ademir (funil padrão)', patricia: 'Patricia (funil WX)' };
+async function funilVendas({ tipo, ref, pipeline, vendedor } = {}) {
+  vendedor = _FN_VEND[vendedor] ? vendedor : null; if (vendedor) pipeline = 'todos';
   if (!process.env.HUBSPOT_TOKEN) return { indisponivel: 'HUBSPOT_TOKEN não configurado no Vercel' };
   const P = _funilPeriodo(tipo, ref);
   const { pipelines } = await crmEtapas();
   if (!pipelines.length) return { indisponivel: 'Nenhum pipeline de negócios no HubSpot' };
   const todos = !pipeline || pipeline === 'todos' || !pipelines.some(x => x.id === pipeline);
-  const usados = todos ? pipelines : pipelines.filter(x => x.id === pipeline);
+  const usados = vendedor ? pipelines.filter(x => _FN_RX_WX.test(x.nome || '') === (vendedor === 'patricia')) : todos ? pipelines : pipelines.filter(x => x.id === pipeline);
+  if (vendedor && !usados.length) return { indisponivel: vendedor === 'patricia' ? 'Não achei pipeline da WX no HubSpot (o nome do pipeline precisa conter "WX")' : 'Não achei pipeline fora da WX no HubSpot' };
   // etapas de cada pipeline (ganho / perdido pela probabilidade 100% / 0% fechada)
   const etapas = []; // { id, nome, pipeline, ordem, probabilidade, ganho, perdido, fechada, col }
   for (const pp of usados) pp.etapas.forEach((e, i) => { const ganho = e.fechada && (e.probabilidade ?? 0) >= 1, perdido = (e.fechada && !ganho) || (!ganho && _fnDescartada(e.nome));
@@ -8741,11 +8746,12 @@ async function funilVendas({ tipo, ref, pipeline } = {}) {
   for (const pp of usados) { try { deals.push(...await _funilDeals(pp.id, etapas.filter(e => e.pipeline === pp.id), P.tIni)); } catch (e) { if (!todos) throw e; } }
   // ── metas ──
   const cad = (await _kvFin(_FUNIL_KV).catch(() => null)) || {};
-  const pipId = todos ? 'todos' : usados[0].id;
-  const metasEt = (cad.pipeline === pipId ? cad.etapas : null) || {};
+  const pipId = vendedor ? 'v:' + vendedor : todos ? 'todos' : usados[0].id;
+  const metasEt = (cad.por && cad.por[pipId]) || (cad.pipeline === pipId ? cad.etapas : null) || {};   // v3.676: metas guardadas por visão (todos, vendedor ou pipeline)
   const m = await _metasComPadrao([P.ano]).catch(() => ({})); const def = m.por_ano?.[String(P.ano)] || {};
   let metaFat = null;
-  if (Array.isArray(def.mensal) && def.mensal.some(v => Number(v) > 0)) metaFat = def.mensal.slice(P.mes_ini - 1, P.mes_ini - 1 + P.meses).reduce((s, v) => s + (Number(v) || 0), 0);
+  if (vendedor) { /* a meta de faturamento da empresa não é rateada por vendedor: vale a meta em R$ cadastrada na etapa "Fechado ganho" desta visão */ const g = metasEt.m_ganho; if (g && Number(g.valor_mes) > 0) metaFat = Number(g.valor_mes) * P.meses; }
+  else if (Array.isArray(def.mensal) && def.mensal.some(v => Number(v) > 0)) metaFat = def.mensal.slice(P.mes_ini - 1, P.mes_ini - 1 + P.meses).reduce((s, v) => s + (Number(v) || 0), 0);
   else if (def.faturamento) metaFat = def.faturamento * P.meses / 12;
   const val = d => Number(d.properties?.amount) || 0, ent = (d, id) => _tsHs(d.properties?.['hs_v2_date_entered_' + id] || d.properties?.['hs_date_entered_' + id]);
   const ano = Date.now() - 365 * 864e5;
@@ -8781,7 +8787,7 @@ async function funilVendas({ tipo, ref, pipeline } = {}) {
   // v3.364: CAMADA DE LEADS = CONTATOS DO HUBSPOT (topo do funil, antes dos negócios)
   //   real no período = contatos CRIADOS no HubSpot no período · acumulado (agora) = contatos ainda em fase de lead
   //   (lifecycle lead, MQL ou SQL — de qualquer data). Contagem pelo "total" da busca (sem baixar a lista). Falha → a camada não entra.
-  try {
+  if (!vendedor) try {
     const cnt = async filters => Number((await _hs('/crm/v3/objects/contacts/search', 'POST', { filterGroups: [{ filters }], properties: ['createdate'], limit: 1 }))?.total) || 0;
     const [noPer, abertos] = await Promise.all([
       cnt([{ propertyName: 'createdate', operator: 'BETWEEN', value: String(P.tIni), highValue: String(P.tFim) }]),
@@ -8802,11 +8808,12 @@ async function funilVendas({ tipo, ref, pipeline } = {}) {
     const c = metasEt[L.id] || {};
     const convMeta = Number(c.conv_pct) > 0 ? Number(c.conv_pct) : null, base = _baseMeta;
     let qMes = Number(c.qtd_mes) > 0 ? Number(c.qtd_mes) : null, qOrig = qMes != null ? 'cadastrada' : null;
-    if (qMes == null && convMeta != null && base && base.qMes != null) { qMes = Math.ceil(base.qMes * convMeta / 100 - 1e-9); qOrig = 'conversão'; } // v3.626: meta de contagem sempre inteira (antes 16,3 reuniões / 6,5 propostas)
+    // v3.676: meta por conversão é calculada sobre o PERÍODO inteiro (antes arredondava para cima no mês e multiplicava: 16,3 → 17 × 3 = 51 no trimestre, quando o certo é 49)
+    let mqConv = null; if (qMes == null && convMeta != null && base && base.mq != null) { mqConv = Math.ceil(base.mq * convMeta / 100 - 1e-9); qMes = mqConv / P.meses; qOrig = 'conversão'; } // v3.626: meta de contagem sempre inteira (antes 16,3 reuniões / 6,5 propostas)
     const bReal = base ? base.L : prevL(L);
     L.conv_base = bReal ? bReal.nome : null; L.conv_real = bReal && bReal.real.qtd ? Math.round(L.real.qtd / bReal.real.qtd * 1000) / 10 : null; L.conv_meta = convMeta;
-    if (qMes != null && !(temContatos && L.id === 'm_prospeccao')) _baseMeta = { qMes, L };
-    const mq = qMes != null ? qMes * P.meses : null;
+    const mq = mqConv != null ? mqConv : qMes != null ? Math.round(qMes * P.meses * 10) / 10 : null;
+    if (qMes != null && !(temContatos && L.id === 'm_prospeccao')) _baseMeta = { qMes, mq, L };
     let mv = Number(c.valor_mes) > 0 ? Number(c.valor_mes) * P.meses : null, fonte = mq != null || mv != null ? 'cadastrada' : null;
     if (L.ganho && mv == null && metaFat) { mv = metaFat; fonte = 'meta de faturamento'; }
     const mqH = mq != null ? mq * prop : null, mvH = mv != null ? mv * prop : null;
@@ -8866,7 +8873,7 @@ async function funilVendas({ tipo, ref, pipeline } = {}) {
   pend.sort((x, y) => y.gravidade - x.gravidade || y.valor - x.valor);
   const portal = process.env.HUBSPOT_PORTAL_ID || null;
   return { periodo: { tipo: P.tipo, ref: P.ref, rotulo: P.rotulo, ini: P.ini, fim: P.fim, decorrido_pct: Math.round(P.decorrido * 100) },
-    pipeline: { id: pipId, nome: todos ? 'Todos os pipelines' : usados[0].nome }, pipelines: pipelines.map(x => ({ id: x.id, nome: x.nome })),
+    pipeline: { id: pipId, nome: vendedor ? _FN_VEND[vendedor] + ' — ' + usados.map(x => x.nome).join(', ') : todos ? 'Todos os pipelines' : usados[0].nome }, vendedor: vendedor || null, vendedores: Object.entries(_FN_VEND).map(([id, nome]) => ({ id: 'v:' + id, nome })), pipelines: pipelines.map(x => ({ id: x.id, nome: x.nome })),
     por_pipeline: todos ? pipelines.map(pp => ({ id: pp.id, nome: pp.nome, abertos: deals.filter(d => d.properties?.pipeline === pp.id && porId[d.properties?.dealstage] && !porId[d.properties.dealstage].fechada).length,
       valor: round(deals.filter(d => d.properties?.pipeline === pp.id && porId[d.properties?.dealstage] && !porId[d.properties.dealstage].fechada).reduce((s, d) => s + val(d), 0)) })) : null,
     etapas: linhas, perdidos: resumo.perdidos, negocios: det, resumo, leads,
@@ -8889,7 +8896,8 @@ async function funilContatos({ ids = [] } = {}) {
 async function funilMetasSalvar({ pipeline, etapas, ticket_medio } = {}) {
   if (!pipeline) throw new Error('pipeline obrigatório');
   const limpo = {}; for (const [k, v] of Object.entries(etapas || {})) { const q = Number(v?.qtd_mes), val = Number(v?.valor_mes), cv = Number(v?.conv_pct); if (q > 0 || val > 0 || cv > 0) limpo[String(k)] = { qtd_mes: q > 0 ? q : null, valor_mes: val > 0 ? val : null, conv_pct: cv > 0 ? Math.min(100, cv) : null }; } // v3.358: + % de conversão
-  const reg = { pipeline: String(pipeline), etapas: limpo, ticket_medio: Number(ticket_medio) > 0 ? Number(ticket_medio) : null, atualizado_em: new Date().toISOString() };
+  const ant = (await _kvFin(_FUNIL_KV).catch(() => null)) || {}, por = { ...(ant.por || {}) }; if (ant.pipeline && ant.etapas && !por[ant.pipeline]) por[ant.pipeline] = ant.etapas; por[String(pipeline)] = limpo;   // v3.676: uma tabela de metas por visão (todos, cada vendedor, cada pipeline) — salvar uma não apaga as outras
+  const reg = { pipeline: String(pipeline), etapas: limpo, por, ticket_medio: Number(ticket_medio) > 0 ? Number(ticket_medio) : null, atualizado_em: new Date().toISOString() };
   await _kvFinSet(_FUNIL_KV, reg); return { ok: true, metas: reg };
 }
 async function funilMetasLer() { return { metas: (await _kvFin(_FUNIL_KV).catch(() => null)) || null }; }
