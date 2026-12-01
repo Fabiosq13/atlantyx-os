@@ -9011,6 +9011,27 @@ async function _rpFaturasQB(desde) {
 }
 // v3.411: entre previsões candidatas a uma fatura, a de valor mais próximo; empate → a de data mais próxima da fatura
 const _rpMaisPerto = f => (a, b) => (Math.abs(a.valor - f.valor) - Math.abs(b.valor - f.valor)) || (Math.abs(Date.parse(a.data) - Date.parse(f.data || f.emissao)) - Math.abs(Date.parse(b.data) - Date.parse(f.data || f.emissao)));
+// v3.677: a nota do termo é DESTA fatura? A ligação pelo id da fatura (gravada no termo) manda; só sem ela vale o nº (doc da fatura = nº da NF).
+// Antes toda nota carregada no termo contava como "desta fatura" (9 notas listadas embaixo de uma fatura só) e o nº da NF
+// casava com o nº de outra fatura do QuickBooks mesmo quando o termo já apontava para a fatura certa.
+export function _rpNotaDaFatura(r, f) {
+  if (r.qb_invoice_id) return String(r.qb_invoice_id) === String(f.id);
+  return (!!r.qb_doc && String(r.qb_doc) === String(f.doc)) || (!!r.nf && String(r.nf) === String(f.doc));
+}
+// v3.677: fatura ainda em aberto no QuickBooks cuja(s) nota(s) o Kanban de Faturamento já marcou como PAGA(s) (depósito achado no
+// extrato, baixa manual) = recebida; falta só dar baixa na fatura no QuickBooks. Só vale com valor coerente (±5%), para ligação
+// errada de termo não "pagar" a fatura de outro.
+export function _rpSituacaoFatura(f, rateio, hoje) {
+  const base = f.saldo <= 0 ? 'recebida' : (f.data && f.data < hoje ? 'vencida' : 'em_aberto');
+  const minhas = (rateio || []).filter(r => r.esta);
+  if (f.saldo <= 0 || !minhas.length || !minhas.every(r => r.pagamento === 'pago')) return { situacao: base };
+  const tol = Math.max(5, f.valor * 0.05), perto = v => Math.abs(v - f.valor) <= tol;
+  const somaNota = minhas.reduce((t, r) => t + (Number(r.valor) || 0), 0);
+  const emp = new Map(); minhas.forEach(r => { if (r.emp_id != null) emp.set(String(r.emp_id), Number(r.valor_emp) || 0); });
+  const somaEmp = [...emp.values()].reduce((t, v) => t + v, 0);
+  if (!perto(somaNota) && !perto(somaEmp)) return { situacao: base, pago_termo_diverge: true };
+  return { situacao: 'recebida', baixa_pendente: true, saldo_qb: f.saldo, pago_em: minhas.map(r => String(r.pagamento_data || '').slice(0, 10)).filter(Boolean).sort().pop() || null };
+}
 async function receitasPrevistas({ meses = 13, _forcar = false } = {}) {
   const N = Math.max(1, Math.min(36, parseInt(meses) || 13)), hoje = _hojeBR(), mesHoje = hoje.substring(0, 7), ultimo = _mesMais(mesHoje, N - 1), fimHor = _rpUltimoDia(ultimo);
   // v3.411: mensalidades recorrentes (sustentações e avulsas recorrentes) dos 2 meses anteriores entram como "sombra" só para
@@ -9131,12 +9152,14 @@ async function receitasPrevistas({ meses = 13, _forcar = false } = {}) {
   } catch (e) { avisos.push('Conferência termo × fatura: ' + e.message); }
   // v3.434: não zera o que os passos anteriores já cobriram (termo de sustentação, marco que virou termo) — antes a linha
   // abaixo apagava o status e a previsão voltava a contar mesmo com coberta_por preenchido
-  let termoDe = {}; const termoSusTxt = {}, termoTxtTodos = {}, termoIdDe = {}, termoProjDe = {}; try { (await sql`SELECT e.id AS emp_id, t.id AS termo_id, t.numero_termo, t.valor_mensal_sustentacao, t.projeto, t.fase, t.parcela, t.marco_projeto, e.qb_invoice_id, e.nf_numero FROM termos_faturamento t JOIN termos_empresas e ON e.termo_id = t.id WHERE e.qb_invoice_id IS NOT NULL OR e.nf_numero IS NOT NULL`)
-    .forEach(r => { if (!r.numero_termo || ligErrada.has(String(r.emp_id))) return; const n = String(r.numero_termo); if (r.qb_invoice_id) { termoDe['id:' + r.qb_invoice_id] = n; termoIdDe['id:' + r.qb_invoice_id] = String(r.termo_id); termoProjDe['id:' + r.qb_invoice_id] = r.projeto || ''; } if (r.nf_numero) { termoDe['doc:' + r.nf_numero] = n; termoIdDe['doc:' + r.nf_numero] = String(r.termo_id); termoProjDe['doc:' + r.nf_numero] = r.projeto || ''; }
+  let termoDe = {}; const termoSusTxt = {}, termoTxtTodos = {}, termoIdDe = {}, termoProjDe = {}, termoEmpDe = {}; try { (await sql`SELECT e.id AS emp_id, e.empresa, t.id AS termo_id, t.numero_termo, t.valor_mensal_sustentacao, t.projeto, t.fase, t.parcela, t.marco_projeto, e.qb_invoice_id, e.nf_numero FROM termos_faturamento t JOIN termos_empresas e ON e.termo_id = t.id WHERE e.qb_invoice_id IS NOT NULL OR e.nf_numero IS NOT NULL`)
+    .forEach(r => { if (!r.numero_termo || ligErrada.has(String(r.emp_id))) return; const n = String(r.numero_termo); if (r.qb_invoice_id) { termoDe['id:' + r.qb_invoice_id] = n; termoIdDe['id:' + r.qb_invoice_id] = String(r.termo_id); termoProjDe['id:' + r.qb_invoice_id] = r.projeto || ''; } if (r.nf_numero && !r.qb_invoice_id) { termoDe['doc:' + r.nf_numero] = n; termoIdDe['doc:' + r.nf_numero] = String(r.termo_id); termoProjDe['doc:' + r.nf_numero] = r.projeto || ''; termoEmpDe['doc:' + r.nf_numero] = r.empresa || ''; } // v3.677
       const txt = [r.projeto, r.fase, r.parcela, r.marco_projeto].filter(Boolean).join(' '); termoTxtTodos[n] = 'Termo ' + n + ' ' + txt; if (num(r.valor_mensal_sustentacao) > 0 || /sustenta/i.test(txt) || sustentacoes.some(x => _rpNc(x.projeto) && _rpNc(x.projeto) === _rpNc(r.projeto))) termoSusTxt[n] = txt || 'sustentação'; }); } catch (_) {}
   // v3.437: fatura LIGADA A UM TERMO só cobre previsão do mesmo termo/projeto — antes, pelo cliente (CPFL tem vários projetos),
   // a fatura 204 da Transmissão "cobria" o marco MC4 Cativo x Livre, que sumia da agenda.
-  const podeCobrir = (o, f) => { const tp = termoProjDe['id:' + f.id] ?? termoProjDe['doc:' + f.doc]; if (tp == null) return true; const tid = termoIdDe['id:' + f.id] || termoIdDe['doc:' + f.doc];
+  // v3.677: chave da ligação fatura → termo: pelo id; pelo nº da NF só se a empresa da nota é o cliente da fatura
+  const kT = f => termoDe['id:' + f.id] != null ? 'id:' + f.id : (termoDe['doc:' + f.doc] != null && (!termoEmpDe['doc:' + f.doc] || _rpMesmoCliente(termoEmpDe['doc:' + f.doc], f.cliente)) ? 'doc:' + f.doc : '-');
+  const podeCobrir = (o, f) => { const tp = termoProjDe[kT(f)]; if (tp == null) return true; const tid = termoIdDe[kT(f)];
     if (o.origem === 'termo' && String(o.ref_id) === String(tid)) return true; const a = _rpNc(o.projeto), b = _rpNc(tp); if (!a || !b) return false;
     return a.includes(b) || b.includes(a) || _rpCasaAssunto(o.projeto, tp) || _rpCasaAssunto(tp, o.projeto); };
   for (const o of oc) o.status = o.status_manual === 'recebida' ? 'recebida' : o.status_manual === 'cancelada' ? 'cancelada' : o.coberta_por ? 'coberta' : null;
@@ -9179,7 +9202,7 @@ async function receitasPrevistas({ meses = 13, _forcar = false } = {}) {
     const cmp = x => nrm(x).replace(/ /g, '');
     const contem = (txt, frag) => { const f = nrm(frag); return f.length >= 3 && (nrm(txt).includes(f) || cmp(txt).includes(f.replace(/ /g, ''))); };
     const docs = [];
-    (faturas || []).forEach(f => { const n = termoDe['id:' + f.id] || termoDe['doc:' + f.doc]; docs.push({ tipo: 'fatura', ref: f, rotulo: 'fatura ' + f.doc + (n ? ' (Termo ' + n + ')' : ''), txt: [f.texto, n ? termoTxtTodos[n] : ''].join(' '), datas: [f.data, f.emissao].filter(Boolean), comp: String(f.emissao || f.data || '').substring(0, 7) || null }); }); // v3.450: mês de emissão
+    (faturas || []).forEach(f => { const n = termoDe[kT(f)]; docs.push({ tipo: 'fatura', ref: f, rotulo: 'fatura ' + f.doc + (n ? ' (Termo ' + n + ')' : ''), txt: [f.texto, n ? termoTxtTodos[n] : ''].join(' '), datas: [f.data, f.emissao].filter(Boolean), comp: String(f.emissao || f.data || '').substring(0, 7) || null }); }); // v3.450: mês de emissão
     oc.filter(o => o.origem === 'termo' && !o.coberta_por).forEach(t => docs.push({ tipo: 'termo', ref: t, rotulo: 'Termo ' + (t.termo || '') + (t.competencia ? ' (competência ' + t.competencia.split('-').reverse().join('/') + ')' : ''), txt: [t.descricao, t._txt, t.cliente].join(' '), datas: t.competencia ? [t.competencia + '-15'] : [t.data], comp: t.competencia })); // v3.450
     const recs = oc.filter(o => (o.origem === 'sustentacao' || (o.origem === 'manual' && o.recorrencia && o.recorrencia !== 'unica')) && !o.coberta_por && !o.status);
     const textoRec = o => [o.cliente, o.projeto, o.descricao].join(' ');
@@ -9201,7 +9224,7 @@ async function receitasPrevistas({ meses = 13, _forcar = false } = {}) {
   if (faturas) {
     // nota de TERMO/MARCO (ligada a termo do Kanban de Faturamento ou com "termo"/"marco" no texto) não é mensalidade de sustentação
     // v3.425: nota de termo DE SUSTENTAÇÃO (termo 35 · sustentação Big Data) cobre a mensalidade — só termo de projeto/marco fica de fora
-    const nTermo = f => termoDe['id:' + f.id] || termoDe['doc:' + f.doc];
+    const nTermo = f => termoDe[kT(f)];
     const deTermo = f => { const n = nTermo(f); if (n) return !termoSusTxt[n]; return /\bmarco\b/i.test(f.texto || '') || (/\btermo\b/i.test(f.texto || '') && !/sustenta/i.test(f.texto || '')); };
     const txtF = f => (f.texto || '') + ' ' + (termoSusTxt[nTermo(f)] || '');
     const livres = faturas.filter(f => !f._usada && !deTermo(f));
@@ -9256,13 +9279,14 @@ async function receitasPrevistas({ meses = 13, _forcar = false } = {}) {
         const empPorId = Object.fromEntries(emp.map(e => [String(e.id), e]));
         for (const tid of tids) { const E = emp.filter(e => String(e.termo_id) === tid), N = notas.filter(x => String(x.termo_id) === tid);
           const vistos = new Set(), NN = N.filter(x => { const k = String(x.nf_numero || x.anexo_nome); if (vistos.has(k)) return false; vistos.add(k); return true; });
-          rateioPorTermoId[tid] = NN.length ? NN.map(x => { const e = empPorId[String(x.empresa_id)] || E[0] || {}; return { empresa: e.empresa || '—', nf: x.nf_numero || null, valor: round(num(x.nf_valor)), nf_data: e.nf_data || null, qb_invoice_id: e.qb_invoice_id || null, qb_doc: e.qb_invoice_doc || null, pagamento: e.pagamento_status || null, pagamento_data: e.pagamento_data || null, anexo: x.anexo_nome || null, de_nota: true }; })
-            : E.map(e => ({ empresa: e.empresa, nf: e.nf_numero, valor: round(num(e.nf_valor) > 0 ? num(e.nf_valor) : num(e.valor_parcela)), nf_data: e.nf_data || null, qb_invoice_id: e.qb_invoice_id || null, qb_doc: e.qb_invoice_doc || null, pagamento: e.pagamento_status || null, pagamento_data: e.pagamento_data || null }));
+          rateioPorTermoId[tid] = NN.length ? NN.map(x => { const e = empPorId[String(x.empresa_id)] || (E.length === 1 ? E[0] : {}); return { emp_id: e.id ?? null, valor_emp: round(num(e.nf_valor) > 0 ? num(e.nf_valor) : num(e.valor_parcela)), empresa: e.empresa || '—', nf: x.nf_numero || null, valor: round(num(x.nf_valor)), nf_data: e.nf_data || null, qb_invoice_id: e.qb_invoice_id || null, qb_doc: e.qb_invoice_doc || null, pagamento: e.pagamento_status || null, pagamento_data: e.pagamento_data || null, anexo: x.anexo_nome || null, de_nota: true }; })
+            : E.map(e => ({ emp_id: e.id, valor_emp: round(num(e.nf_valor) > 0 ? num(e.nf_valor) : num(e.valor_parcela)), empresa: e.empresa, nf: e.nf_numero, valor: round(num(e.nf_valor) > 0 ? num(e.nf_valor) : num(e.valor_parcela)), nf_data: e.nf_data || null, qb_invoice_id: e.qb_invoice_id || null, qb_doc: e.qb_invoice_doc || null, pagamento: e.pagamento_status || null, pagamento_data: e.pagamento_data || null }));
         } } catch (_) {} }
     faturasQB = faturas.filter(f => String(f.emissao || f.data || '') >= mesM1 + '-01' || f.saldo > 0).map(f => {
       const tx = String(f.texto || '').match(/termo\s*(?:n[º°o.]*\s*)?([0-9][0-9./-]*)/i);
-      const termo = termoDe['id:' + f.id] || termoDe['doc:' + f.doc] || (cobre[f.id] || []).map(c => c.termo).find(Boolean) || (tx ? tx[1].replace(/[./-]$/, '') : null);
-      return { id: f.id, doc: f.doc, cliente: f.cliente, emissao: f.emissao, vencimento: f.data, venc_qb: f.venc_qb, prev_receb: f.prev_receb, valor: f.valor, saldo: f.saldo, situacao: f.saldo <= 0 ? 'recebida' : (f.data && f.data < hoje ? 'vencida' : 'em_aberto'), termo, cobre: cobre[f.id] || [], substitui: f._substitui || [], retencao: f.retencao || null, ...(() => { const tid = termoIdDe['id:' + f.id] || termoIdDe['doc:' + f.doc]; const R = tid ? rateioPorTermoId[tid] : null; return { termo_id: tid || null, termo_projeto: (termoProjDe['id:' + f.id] ?? termoProjDe['doc:' + f.doc]) || null, rateio: R && R.length ? R.map(r => ({ ...r, esta: r.de_nota || String(r.qb_invoice_id || '') === String(f.id) || (!!r.qb_doc && String(r.qb_doc) === String(f.doc)) || (!!r.nf && String(r.nf) === String(f.doc)) })) : null }; })() };
+      const termo = termoDe[kT(f)] || (cobre[f.id] || []).map(c => c.termo).find(Boolean) || (tx ? tx[1].replace(/[./-]$/, '') : null);
+      const tid = termoIdDe[kT(f)], R0 = tid ? rateioPorTermoId[tid] : null, rateio = R0 && R0.length ? R0.map(r => ({ ...r, esta: _rpNotaDaFatura(r, f) })) : null, st = _rpSituacaoFatura(f, rateio, hoje);
+      return { id: f.id, doc: f.doc, cliente: f.cliente, emissao: f.emissao, vencimento: f.data, venc_qb: f.venc_qb, prev_receb: st.baixa_pendente ? null : f.prev_receb, valor: f.valor, saldo: st.baixa_pendente ? 0 : f.saldo, ...st, termo, cobre: cobre[f.id] || [], substitui: f._substitui || [], retencao: f.retencao || null, termo_id: tid || null, termo_projeto: termoProjDe[kT(f)] || null, rateio };
     }).sort((a, b) => String(a.vencimento || a.emissao).localeCompare(String(b.vencimento || b.emissao)));
   }
   { const cobSombra = oc.filter(o => o._sombra && o.coberta_por).length; for (let i = oc.length - 1; i >= 0; i--) if (oc[i]._sombra) oc.splice(i, 1); // v3.411

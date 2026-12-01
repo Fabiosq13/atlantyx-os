@@ -5307,7 +5307,7 @@ html[data-theme="light"]{--fv2-s1:#2a78d6;--fv2-s1b:#9ec5f4;--fv2-s2:#eb6834;--f
   <div class="page" id="page-s3agendarec">
     <div style="background:linear-gradient(135deg,rgba(123,97,255,.13),rgba(123,97,255,.03));border:1px solid rgba(123,97,255,.3);border-radius:10px;padding:14px 18px;margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
       <div style="flex:1;min-width:260px;"><div style="font-family:Montserrat,var(--H);font-size:15px;font-weight:700;">&#128176; Agenda de Receitas</div>
-      <div style="font-size:10.5px;color:var(--t2);margin-top:2px;">Receita futura <b>sem lançar nada no QuickBooks</b>: marcos de projeto não faturados (Kanban de Marcos), sustentações (valor mensal do contrato) e receitas avulsas ou recorrentes cadastradas aqui. Entra no extrato futuro, saldos, fluxo, projetado, orçamento, metas, dashboard e e-mail. Quando a fatura real aparece no QuickBooks, a previsão sai sozinha (o QuickBooks vence).</div></div>
+      <div style="font-size:10.5px;color:var(--t2);margin-top:2px;">Receita futura <b>sem lançar nada no QuickBooks</b>: marcos de projeto não faturados (Kanban de Marcos), sustentações (valor mensal do contrato) e receitas avulsas ou recorrentes cadastradas aqui. Entra no extrato futuro, saldos, fluxo, projetado, orçamento, metas, dashboard e e-mail. Quando a fatura real aparece no QuickBooks, a previsão sai sozinha (o QuickBooks vence). Fatura que o Kanban de Faturamento já registra como paga conta como recebida, mesmo sem a baixa no QuickBooks.</div></div>
       <button class="btn btn-g" onclick="arCarregar()">&#8635; Atualizar</button><button class="btn btn-gn" onclick="arManualForm()">+ Receita avulsa ou recorrente</button>
     </div>
     <div id="arApp" class="fv2-app"><div class="fv2-load">Carregando…</div></div>
@@ -33441,7 +33441,7 @@ const _qpEsc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
 const _QP_SEV = { critica: ['Crítica', 'var(--fv2-crit)'], alta: ['Alta', '#e0662f'], media: ['Média', 'var(--fv2-warn)'], baixa: ['Baixa', 'var(--t3)'] };
 const _QP_ST = { aberto: 'Aberto', em_correcao: 'Em correção', corrigido: 'Corrigido · retestar', validado: 'Validado no reteste', falso_positivo: 'Falso positivo', aceito: 'Risco aceito' };
 // ═══ v3.211 · AGENDA DE RECEITAS ═══
-let _ar = { d: null, aba: 'todas', fMes: '', fTermo: '' };
+let _ar = { d: null, aba: 'todas', fMes: '', fTermo: '', fSit: '' };
 const _arE = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const _arR = v => 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const _arDt = d => d ? String(d).slice(0, 10).split('-').reverse().join('/') : '—';
@@ -33491,9 +33491,19 @@ function arRender() {
       + (D.manuais || []).map(r => '<tr style="border-top:1px solid var(--bd);"><td style="padding:5px 4px;"><b>' + _arE(r.cliente) + '</b><div style="color:var(--t3);font-size:9.5px;">' + _arE(r.descricao) + (r.projeto ? ' · ' + _arE(r.projeto) : '') + '</div></td><td>' + (rec[r.recorrencia] || r.recorrencia) + '</td><td>' + _arDt(r.inicio) + '</td><td>' + _arDt(r.fim) + '</td><td style="text-align:right;">' + _arR(r.valor) + '</td><td>' + (r.ativo === false ? 'inativa' : 'ativa') + '</td><td style="text-align:right;white-space:nowrap;"><button class="btn btn-g" style="font-size:9.5px;" onclick="arManualForm(\'' + _arE(r.id) + '\')">✎</button> <button class="btn btn-g" style="font-size:9.5px;" onclick="arManualExcluir(\'' + _arE(r.id) + '\')">🗑</button></td></tr>').join('') + '</table>'
       + ((D.manuais || []).length ? '' : '<div style="padding:16px;color:var(--t3);font-size:11px;">Nenhuma receita cadastrada. Use <b>+ Receita avulsa ou recorrente</b> (ex.: contrato de alocação mensal, licença anual, parcela de projeto fora do Kanban).</div>');
   }
-  box.innerHTML = '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">' + card('Previsto (13 meses)', _arR(D.total_ativo), A.length + ' recebimento(s) previstos') + card('Marcos sem termo', _arR(soma(por('marco'))), por('marco').length + ' marco(s) ainda sem termo') + card('Termos no faturamento', _arR(soma(por('termo'))), por('termo').length + ' empresa(s) de termo sem fatura no QuickBooks') + card('Sustentações', _arR(soma(por('sustentacao'))), por('sustentacao').length + ' mensalidade(s)') + card('Avulsas e recorrentes', _arR(soma(por('manual'))), por('manual').length + ' lançamento(s)')
-    + card('Atrasadas (sem fatura)', _arR(soma(atr)), atr.length + ' — já deviam ter sido faturadas', atr.length ? 'var(--red)' : 'var(--green)') + card('Já faturadas', String(cob.length), 'saíram da previsão (QuickBooks vence)', 'var(--green)') + '</div>'
-    + ((D.avisos || []).length ? '<div style="font-size:10px;color:var(--gold);margin-bottom:8px;">' + D.avisos.map(_arE).join('<br>') + '</div>' : '')
+  // v3.677: cartões da tela inteira — o que já está faturado (QuickBooks) separado do que ainda é previsão; fatura paga no
+  // Kanban de Faturamento e sem baixa no QuickBooks não conta como pendente
+  const FQ = D.faturas_qb || [], abertas = FQ.filter(f => f.situacao !== 'recebida'), venc = abertas.filter(f => f.situacao === 'vencida'), semBx = FQ.filter(f => f.baixa_pendente);
+  const sS = l => l.reduce((t, f) => t + (Number(f.saldo) || 0), 0), pc = k => _arR(soma(por(k)));
+  const filtrar = (v) => "_ar.aba='todas';_ar.fSit='" + v + "';_ar.fMes='';arRender()";
+  const cardF = (t, v, sub, cor, f) => card(t, v, sub + ' <a href="#" style="color:var(--blue);" onclick="event.preventDefault();' + filtrar(f) + '">ver</a>', cor);
+  box.innerHTML = '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">'
+    + cardF('A receber já faturado', _arR(sS(abertas)), abertas.length + ' fatura(s) em aberto no QuickBooks ·', 'var(--blue)', 'aberta')
+    + cardF('Vencidas em aberto', _arR(sS(venc)), venc.length + ' fatura(s) vencida(s) ·', venc.length ? 'var(--red)' : 'var(--green)', 'vencida')
+    + cardF('Pagas, sem baixa no QuickBooks', _arR(semBx.reduce((t, f) => t + (Number(f.valor) || 0), 0)), semBx.length + ' fatura(s) pagas no Kanban de Faturamento — não contam como pendentes ·', semBx.length ? 'var(--gold)' : 'var(--green)', 'sem_baixa')
+    + cardF('Previsto sem fatura (13 meses)', _arR(D.total_ativo), 'marcos ' + pc('marco') + ' · termos ' + pc('termo') + ' · sustentações ' + pc('sustentacao') + ' · avulsas ' + pc('manual') + ' ·', null, 'prev')
+    + cardF('Previsões atrasadas', _arR(soma(atr)), atr.length + ' — já deviam ter sido faturadas ·', atr.length ? 'var(--red)' : 'var(--green)', 'atrasada') + '</div>'
+    + ((D.avisos || []).length ? '<details style="font-size:10px;color:var(--t2);margin-bottom:8px;"><summary style="cursor:pointer;color:var(--gold);">⚠ ' + D.avisos.length + ' aviso(s) de conferência (o que o sistema deixou de somar e por quê)</summary><div style="padding:6px 0 0 14px;line-height:1.6;">' + D.avisos.map(_arE).join('<br>') + '</div></details>' : '')
     + '<div class="fv2-abas">' + abas.map(([k, t]) => '<button class="fv2-aba' + (_ar.aba === k ? ' on' : '') + '" onclick="arAba(\'' + k + '\')">' + t + '</button>').join('') + '</div>' + corpo;
 }
 // v3.423: visão única — faturas reais do QuickBooks (M-1 em diante, mais as em aberto antigas) + previsões da agenda, mês a mês,
@@ -33501,7 +33511,7 @@ function arRender() {
 function _arTodas(D) {
   const M = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'], m1 = D.mes_m1 || '';
   const F = (D.faturas_qb || []).map(f => { const ref = String(f.vencimento || f.emissao || ''); const mes = ref.slice(0, 7) < m1 ? 'antes' : ref.slice(0, 7);
-    return { tipo: 'qb', mes, data: ref, cliente: f.cliente, desc: 'Fatura ' + f.doc + (f.termo_projeto ? ' · ' + f.termo_projeto : '') + (f.cobre.length ? ' · ' + f.cobre.map(c => c.descricao).join(' / ') : ''), termo: f.termo, valor: f.valor, saldo: f.saldo, situacao: f.situacao, emissao: f.emissao, origem: 'quickbooks', id: f.id, venc_qb: f.venc_qb, prev_receb: f.prev_receb, rateio: f.rateio, termo_id: f.termo_id, doc: f.doc, retencao: f.retencao }; });
+    return { tipo: 'qb', mes, data: ref, cliente: f.cliente, desc: 'Fatura ' + f.doc + (f.termo_projeto ? ' · ' + f.termo_projeto : '') + (f.cobre.length ? ' · ' + f.cobre.map(c => c.descricao).join(' / ') : ''), termo: f.termo, valor: f.valor, saldo: f.saldo, situacao: f.situacao, emissao: f.emissao, origem: 'quickbooks', id: f.id, venc_qb: f.venc_qb, prev_receb: f.prev_receb, rateio: f.rateio, termo_id: f.termo_id, doc: f.doc, retencao: f.retencao, baixa_pendente: f.baixa_pendente, pago_em: f.pago_em, saldo_qb: f.saldo_qb, pago_termo_diverge: f.pago_termo_diverge }; });
   const P = (D.ativas || []).map(o => ({ ref_id: o.ref_id, recorrencia: o.recorrencia, tipo: 'prev', mes: o.data.slice(0, 7), data: o.data, cliente: o.cliente, desc: o.descricao + (o.projeto && o.projeto !== o.cliente ? ' · ' + o.projeto : '') + (o.substitui ? ' · substitui ' + o.substitui : ''), termo: o.termo || null, valor: o.valor, situacao: o.status, origem: o.origem, id: o.id, data_prevista: o.data_prevista }));
   let L = F.concat(P);
   const termos = [...new Set(L.map(x => x.termo).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'pt-BR', { numeric: true }));
@@ -33509,12 +33519,15 @@ function _arTodas(D) {
   const nomeMes = m => m === 'antes' ? 'Em aberto de antes de ' + M[+m1.slice(5, 7) - 1] + '/' + m1.slice(0, 4) : M[+m.slice(5, 7) - 1] + '/' + m.slice(0, 4) + (m === m1 ? ' · M-1' : m === (D.hoje || '').slice(0, 7) ? ' · M0 (mês atual)' : '');
   const qB = (_ar.busca || '').toLowerCase().trim(); if (qB) L = L.filter(x => [x.cliente, x.desc, x.termo].join(' ').toLowerCase().includes(qB));
   if (_ar.fMes) L = L.filter(x => x.mes === _ar.fMes);
+  const SIT = { aberta: x => x.tipo === 'qb' && x.situacao !== 'recebida', vencida: x => x.tipo === 'qb' && x.situacao === 'vencida', recebida: x => x.tipo === 'qb' && x.situacao === 'recebida', sem_baixa: x => !!x.baixa_pendente, prev: x => x.tipo === 'prev', atrasada: x => x.tipo === 'prev' && x.situacao === 'atrasada' };
+  if (SIT[_ar.fSit]) L = L.filter(SIT[_ar.fSit]);
   if (_ar.fTermo === '__com') L = L.filter(x => x.termo); else if (_ar.fTermo === '__sem') L = L.filter(x => !x.termo); else if (_ar.fTermo) L = L.filter(x => String(x.termo) === _ar.fTermo);
   const sel = (id, v, ops, fn) => '<select class="fsel" style="font-size:10.5px;width:auto;min-width:170px;display:inline-block;" onchange="' + fn + '(this.value)">' + ops.map(([k, t]) => '<option value="' + _arE(k) + '"' + (String(v) === String(k) ? ' selected' : '') + '>' + _arE(t) + '</option>').join('') + '</select>';
   const filtros = '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0 4px;font-size:10.5px;color:var(--t3);">Mês ' + sel('m', _ar.fMes, [['', 'Todos (M-1 em diante)']].concat(mesesTodos.map(m => [m, nomeMes(m)])), 'arFiltroMes')
     + ' Termo ' + sel('t', _ar.fTermo, [['', 'Todos'], ['__com', 'Só com termo'], ['__sem', 'Sem termo']].concat(termos.map(t => [t, 'Termo ' + t])), 'arFiltroTermo')
+    + ' Situação ' + sel('s', _ar.fSit, [['', 'Todas'], ['aberta', 'Faturadas a receber'], ['vencida', 'Faturadas vencidas'], ['recebida', 'Recebidas'], ['sem_baixa', 'Pagas sem baixa no QuickBooks'], ['prev', 'Previsões (sem fatura)'], ['atrasada', 'Previsões atrasadas']], 'arFiltroSit')
     + ' Buscar <input class="fi" style="width:170px;font-size:10.5px;display:inline-block;" placeholder="ex.: xplann" value="' + _arE(_ar.busca || '') + '" onchange="_ar.busca=this.value;arRender()"/>'
-    + '<span>QuickBooks = faturado (vale sempre); agenda = previsão ainda sem fatura.</span></div>';
+    + '<span>QuickBooks = faturado; agenda = previsão ainda sem fatura. Cada valor aparece uma vez só.</span></div>';
   // v3.434: na busca, mostra também o que saiu da conta e POR QUÊ (substituído por termo/fatura/regra, cancelado…)
   const fora = qB ? (D.ocorrencias || []).filter(o => !['prevista', 'atrasada'].includes(o.status) && [o.cliente, o.projeto, o.descricao, o.termo].join(' ').toLowerCase().includes(qB)).sort((a, b) => a.data.localeCompare(b.data)) : [];
   const foraHtml = fora.length ? '<div style="margin-top:14px;"><div style="font-size:11px;font-weight:700;border-bottom:1px solid var(--bd);padding-bottom:4px;">Fora da conta com "' + _arE(qB) + '" (' + fora.length + ')</div>' + fora.map(o => { const c = o.coberta_por || {};
@@ -33525,16 +33538,16 @@ function _arTodas(D) {
   const mfHtml = mf.length ? '<div style="margin-top:14px;"><div style="font-size:11px;font-weight:700;border-bottom:1px solid var(--bd);padding-bottom:4px;">Marcos do Kanban de Marcos fora da agenda com "' + _arE(qB) + '" (' + mf.length + ')</div>' + mf.map(m => '<div style="font-size:10.5px;padding:4px 0;border-bottom:1px solid var(--bd);">' + (m.data ? _arDt(m.data) + ' · ' : '') + '<b>' + _arE(m.projeto) + '</b> · ' + _arE(String(m.descricao).substring(0, 90)) + ' · ' + _arR(m.valor) + ' <span style="color:var(--t3);">→ ' + _arE(m.motivo) + '</span>'
       + (m.ligado ? ' <button class="btn btn-g" style="font-size:9px;padding:1px 6px;" onclick="arMarcoDesligar(\'' + _arE(m.id) + '\',\'\')">Desligar do termo</button>' : m.automatico ? ' <button class="btn btn-g" style="font-size:9px;padding:1px 6px;" onclick="arMarcoDesligar(\'' + _arE(m.id) + '\',\'' + _arE(m.termo_id || '') + '\')">Não é deste termo</button>' : '') + '</div>').join('') + '</div>' : '';
   const g = {}; L.forEach(x => (g[x.mes] = g[x.mes] || []).push(x));
-  const sit = x => x.tipo === 'qb' ? (x.situacao === 'recebida' && (x.rateio || []).some(r => r.esta && r.pagamento && r.pagamento !== 'pago') ? ['✓ paga no QuickBooks · ⚠ termo ainda diz pendente', 'var(--gold)'] : x.situacao === 'recebida' ? ['✓ recebida', 'var(--green)'] : x.situacao === 'vencida' ? ['⚠ vencida em aberto', 'var(--red)'] : ['faturada · a receber', 'var(--blue)']) : (_arSt[x.situacao] || [x.situacao, 'var(--t2)']);
+  const sit = x => x.tipo === 'qb' ? (x.baixa_pendente ? ['✓ paga' + (x.pago_em ? ' em ' + _arDt(x.pago_em) : '') + ' · sem baixa no QuickBooks', 'var(--gold)'] : x.situacao === 'recebida' && (x.rateio || []).some(r => r.esta && r.pagamento && r.pagamento !== 'pago') ? ['✓ paga no QuickBooks · ⚠ termo ainda diz pendente', 'var(--gold)'] : x.situacao === 'recebida' ? ['✓ recebida', 'var(--green)'] : x.situacao === 'vencida' ? ['⚠ vencida em aberto', 'var(--red)'] : ['faturada · a receber', 'var(--blue)']) : (_arSt[x.situacao] || [x.situacao, 'var(--t2)']);
   const soma = (l, f) => l.filter(f).reduce((t, x) => t + (Number(x.tipo === 'qb' && x.situacao !== 'recebida' ? x.saldo : x.valor) || 0), 0);
   const corpo = Object.keys(g).sort((a, b) => a === 'antes' ? -1 : b === 'antes' ? 1 : a.localeCompare(b)).map(m => { const l = g[m].sort((a, b) => String(a.data).localeCompare(String(b.data)));
     const rec = soma(l, x => x.tipo === 'qb' && x.situacao === 'recebida'), abr = soma(l, x => x.tipo === 'qb' && x.situacao !== 'recebida'), prv = soma(l, x => x.tipo === 'prev');
     return '<div style="margin-top:12px;"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:11.5px;font-weight:700;border-bottom:1px solid var(--bd);padding-bottom:4px;"><span>' + nomeMes(m) + '</span><span style="font-weight:500;font-size:10.5px;"><span style="color:var(--green);">recebido ' + _arR(rec) + '</span> · <span style="color:var(--blue);">a receber QB ' + _arR(abr) + '</span> · <span style="color:var(--t2);">previsto ' + _arR(prv) + '</span> · <b>' + _arR(rec + abr + prv) + '</b></span></div>'
-      + '<table style="width:100%;border-collapse:collapse;font-size:10.5px;table-layout:fixed;"><colgroup><col style="width:92px"><col><col style="width:110px"><col style="width:140px"><col style="width:150px"><col style="width:120px"><col style="width:70px"></colgroup>' + l.map(x => { const [on, oc] = x.tipo === 'qb' ? ['QuickBooks', 'var(--green)'] : (_arOri[x.origem] || [x.origem, 'var(--t2)']), [sn, sc] = sit(x);
+      + '<table style="width:100%;border-collapse:collapse;font-size:10.5px;table-layout:fixed;"><colgroup><col style="width:92px"><col><col style="width:90px"><col style="width:120px"><col style="width:190px"><col style="width:120px"><col style="width:110px"></colgroup>' + l.map(x => { const [on, oc] = x.tipo === 'qb' ? ['QuickBooks', 'var(--green)'] : (_arOri[x.origem] || [x.origem, 'var(--t2)']), [sn, sc] = sit(x);
         return '<tr style="border-bottom:1px solid var(--bd);"><td style="padding:5px 4px;white-space:nowrap;">' + _arDt(x.data) + (x.tipo === 'qb' && x.emissao ? '<div style="font-size:9px;color:var(--t3);">emitida ' + _arDt(x.emissao) + '</div>' : '') + (x.prev_receb ? '<div style="font-size:9px;color:var(--gold);" title="Previsão de recebimento ajustada por você; o vencimento no QuickBooks não mudou">venc. QB ' + _arDt(x.venc_qb) + '</div>' : '') + (x.data_prevista ? '<div style="font-size:9px;color:var(--red);">previsto ' + _arDt(x.data_prevista) + '</div>' : '') + '</td>'
-          + '<td><b>' + _arE(x.cliente) + '</b><div style="color:var(--t3);font-size:9.5px;">' + _arE(x.desc) + '</div></td><td style="white-space:nowrap;">' + (x.termo ? '<span class="nbx bl" style="font-size:9px;">Termo ' + _arE(x.termo) + '</span>' : '') + '</td>'
+          + '<td><b>' + _arE(x.cliente) + '</b><div style="color:var(--t3);font-size:9.5px;">' + _arE(x.desc) + _arNotaLinha(x) + '</div></td><td style="white-space:nowrap;">' + (x.termo ? '<span class="nbx bl" style="font-size:9px;">Termo ' + _arE(x.termo) + '</span>' : '') + '</td>'
           + '<td><span style="font-size:9.5px;font-weight:700;color:' + oc + ';">' + on + '</span></td><td style="color:' + sc + ';font-size:10px;">' + sn + '</td>'
-          + '<td style="text-align:right;white-space:nowrap;font-weight:600;">' + _arR(x.valor) + (x.tipo === 'qb' && x.saldo > 0 && x.saldo < x.valor ? '<div style="font-size:9px;color:var(--t3);font-weight:400;">em aberto ' + _arR(x.saldo) + '</div>' : '') + (x.retencao ? '<div style="font-size:9px;color:var(--t3);font-weight:400;" title="O saldo aberto no QuickBooks é a retenção de impostos — a fatura foi paga pelo líquido">retenção ' + _arR(x.retencao.valor) + '</div>' : '') + '</td>'
+          + '<td style="text-align:right;white-space:nowrap;font-weight:600;">' + _arR(x.valor) + (x.tipo === 'qb' && x.saldo > 0 && x.saldo < x.valor ? '<div style="font-size:9px;color:var(--t3);font-weight:400;">em aberto ' + _arR(x.saldo) + '</div>' : '') + (x.baixa_pendente ? '<div style="font-size:9px;color:var(--gold);font-weight:400;" title="Saldo ainda aberto no QuickBooks; não conta como pendente porque o Kanban de Faturamento registra o pagamento">aberto no QB ' + _arR(x.saldo_qb) + '</div>' : '') + (x.retencao ? '<div style="font-size:9px;color:var(--t3);font-weight:400;" title="O saldo aberto no QuickBooks é a retenção de impostos — a fatura foi paga pelo líquido">retenção ' + _arR(x.retencao.valor) + '</div>' : '') + '</td>'
           + '<td style="text-align:right;white-space:nowrap;">' + (x.tipo === 'qb' ? '<button class="btn btn-g" style="font-size:9px;padding:2px 6px;" title="Corrigir vencimento no QuickBooks e emissão das notas do termo" onclick="arInvDatas(\'' + _arE(x.id) + '\')">🗓</button> ' : '') + (x.tipo === 'qb' && x.saldo > 0 ? '<button class="btn btn-g" style="font-size:9px;padding:2px 6px;" title="Quando o cliente paga de fato (o vencimento no QuickBooks não muda)" onclick="arInvPrev(\'' + _arE(x.id) + '\',\'' + _arE(x.prev_receb || '') + '\',\'' + _arE(x.venc_qb || '') + '\')">📅</button>' : '') + (x.tipo === 'prev' && x.origem !== 'qb_recorrente' ? '<button class="btn btn-g" style="font-size:9px;padding:2px 6px;" title="Editar lançamento" onclick="arOcEditar(\'' + _arE(x.id) + '\')">✎</button> <button class="btn btn-g" style="font-size:9px;padding:2px 6px;" title="Já faturada: ligar à fatura do QuickBooks" onclick="arOcFatura(\'' + _arE(x.id) + '\')">QB</button>' + (x.origem === 'marco' ? ' <button class="btn btn-g" style="font-size:9px;padding:2px 6px;" title="Este marco já está num termo do Kanban de Faturamento: vale o termo" onclick="arMarcoTermo(\'' + _arE(x.id) + '\')">→ Termo</button>' : '') : '') + ' ' + _arAcoes(x) + '</td></tr>' + _arRateio(x); }).join('') + '</table></div>'; }).join('');
   return filtros + (corpo || '<div style="padding:16px;color:var(--t3);font-size:11px;">Nada com esses filtros.</div>') + foraHtml + mfHtml + (D.qb_conferido ? '' : '<div style="font-size:10px;color:var(--gold);margin-top:8px;">QuickBooks indisponível: só as previsões da agenda aparecem.</div>');
 }
@@ -33568,15 +33581,30 @@ async function arQbRec(id, usar) {
   catch (e) { toast('Erro: ' + e.message, 'error'); }
 }
 // v3.429: rateio do termo por nota fiscal/empresa, aberto embaixo da fatura
+// v3.677: nota(s) do termo embaixo da fatura. Uma fatura = uma nota (o caso comum): a nota vai na própria linha, sem linha extra.
+// Só a fatura que junta várias notas mostra o detalhe. As outras notas do termo abrem no clique, como informação — elas têm a
+// fatura delas e NÃO somam nesta linha (antes as 9 notas do termo apareciam sob uma fatura só, com a soma do termo inteiro).
+function _arNotaLinha(x) {
+  const T = x.tipo === 'qb' ? x.rateio : null; if (!T || !T.length) return '';
+  const minhas = T.filter(r => r.esta), aberto = (_ar.rtAberto || {})[x.id], r = minhas.length === 1 ? minhas[0] : null;
+  let h = '';
+  if (r) h += ' · ' + (r.nf ? 'NF ' + _arE(r.nf) : '<span style="color:var(--gold);">sem NF</span>') + (r.empresa && r.empresa !== '—' && r.empresa !== x.cliente ? ' · ' + _arE(r.empresa) : '')
+    + (Math.abs((Number(r.valor) || 0) - x.valor) > Math.max(5, x.valor * 0.05) ? ' · <span style="color:var(--gold);" title="O valor lido da nota anexada ao termo não bate com a fatura — confira o termo">valor da nota no termo ' + _arR(r.valor) + ' ≠ fatura</span>' : '')
+    + (!x.baixa_pendente && x.situacao !== 'recebida' && r.pagamento && r.pagamento !== 'pago' && r.pagamento_data ? ' · termo: ' + _arE(r.pagamento) + ' ' + _arDt(r.pagamento_data) : '');
+  if (x.pago_termo_diverge) h += ' · <span style="color:var(--gold);" title="O termo diz pago, mas o valor da nota não bate com o da fatura; por segurança a fatura continua em aberto">termo diz pago, valor não bate</span>';
+  if (T.length > minhas.length || (!r && minhas.length === 0)) h += ' · <a href="#" style="color:var(--blue);" onclick="event.preventDefault();_ar.rtAberto=_ar.rtAberto||{};_ar.rtAberto[\'' + _arE(x.id) + '\']=' + (aberto ? 'false' : 'true') + ';arRender();">' + (aberto ? 'fechar as notas do termo' : 'ver as ' + T.length + ' notas do termo') + '</a>';
+  return h;
+}
 function _arRateio(x) {
   const T = x.rateio; if (!T || !T.length) return '';
-  // v3.431: mostra só a(s) nota(s) DESTA fatura; o termo inteiro abre no clique
-  const minhas = T.filter(r => r.esta), aberto = (_ar.rtAberto || {})[x.id], R = aberto || !minhas.length ? T : minhas;
-  const tot = R.reduce((t, r) => t + (Number(r.valor) || 0), 0), todo = R === T;
-  const rodape = '<tr style="background:var(--bg3);"><td></td><td colspan="4" style="font-size:9.5px;color:var(--t3);padding:3px 0 5px 12px;">' + (T.every(r => r.de_nota) ? 'Notas fiscais do termo ' + _arE(x.termo) + ': ' + T.length + ' nota(s)' + (Math.abs(tot - x.valor) > 1 ? ' · <span style="color:var(--gold);">soma ' + _arR(tot) + ' ≠ fatura ' + _arR(x.valor) + '</span>' : ' · soma confere com a fatura') : todo ? 'Rateio do termo ' + _arE(x.termo) + ': ' + T.length + ' nota(s)' + (Math.abs(tot - x.valor) > 1 && !minhas.length ? ' · <span style="color:var(--gold);">soma ' + _arR(tot) + ' ≠ fatura ' + _arR(x.valor) + '</span>' : '') : 'Nota desta fatura no termo ' + _arE(x.termo))
-    + (minhas.length && T.length > minhas.length ? ' · <a href="#" style="color:var(--blue);" onclick="event.preventDefault();_ar.rtAberto=_ar.rtAberto||{};_ar.rtAberto[\'' + _arE(x.id) + '\']=' + (aberto ? 'false' : 'true') + ';arRender();">' + (aberto ? 'mostrar só esta fatura' : 'ver as ' + T.length + ' notas do termo') + '</a>' : '') + '</td><td style="text-align:right;font-size:10px;font-weight:600;">' + _arR(tot) + '</td><td></td></tr>';
-  return R.map(r => '<tr style="background:var(--bg3);"><td style="padding:3px 4px 3px 14px;font-size:9.5px;color:var(--t3);white-space:nowrap;">' + (r.nf_data ? 'NF de ' + _arDt(r.nf_data) : '') + '</td><td style="font-size:10px;padding-left:12px;">↳ ' + _arE(r.empresa || '—') + '</td><td style="font-size:9.5px;">' + (r.nf ? 'NF ' + _arE(r.nf) : '<span style="color:var(--gold);">sem NF</span>') + '</td>'
-    + '<td style="font-size:9.5px;color:var(--t3);">' + (r.qb_doc ? 'fatura ' + _arE(r.qb_doc) : '') + (r.anexo ? '<div style="font-size:9px;">📎 ' + _arE(r.anexo) + '</div>' : '') + '</td><td style="font-size:9.5px;color:' + (r.pagamento === 'pago' ? 'var(--green)' : 'var(--t3)') + ';">' + _arE(r.pagamento || '') + (r.pagamento_data ? ' ' + _arDt(r.pagamento_data) : '') + '</td><td style="text-align:right;font-size:10px;">' + _arR(r.valor) + '</td><td></td></tr>').join('') + rodape;
+  const minhas = T.filter(r => r.esta), aberto = (_ar.rtAberto || {})[x.id];
+  if (!aberto && minhas.length <= 1) return '';
+  const R = aberto ? T : minhas, tot = minhas.reduce((t, r) => t + (Number(r.valor) || 0), 0);
+  const rodape = '<tr style="background:var(--bg3);"><td></td><td colspan="5" style="font-size:9.5px;color:var(--t3);padding:3px 0 5px 12px;">'
+    + (aberto ? 'Notas do termo ' + _arE(x.termo) + ' (' + T.length + ') — só para consulta: cada nota tem a sua fatura e não soma nesta linha.' + (minhas.length ? ' Desta fatura: ' + minhas.length + '.' : ' Nenhuma está ligada a esta fatura.')
+      : minhas.length + ' notas nesta fatura · soma ' + _arR(tot) + (Math.abs(tot - x.valor) > Math.max(5, x.valor * 0.05) ? ' · <span style="color:var(--gold);">≠ fatura ' + _arR(x.valor) + '</span>' : ' · confere com a fatura')) + '</td><td></td></tr>';
+  return R.map(r => '<tr style="background:var(--bg3);' + (aberto && !r.esta ? 'opacity:.65;' : '') + '"><td style="padding:3px 4px 3px 14px;font-size:9.5px;color:var(--t3);white-space:nowrap;">' + (r.nf_data ? 'NF de ' + _arDt(r.nf_data) : '') + '</td><td style="font-size:10px;padding-left:12px;">↳ ' + _arE(r.empresa || '—') + (aberto && r.esta ? ' <b style="color:var(--blue);font-size:9px;">◀ esta fatura</b>' : '') + '</td><td style="font-size:9.5px;">' + (r.nf ? 'NF ' + _arE(r.nf) : '<span style="color:var(--gold);">sem NF</span>') + '</td>'
+    + '<td style="font-size:9.5px;color:var(--t3);">' + (r.qb_doc ? 'fatura ' + _arE(r.qb_doc) : '') + '</td><td style="font-size:9.5px;color:' + (r.pagamento === 'pago' ? 'var(--green)' : 'var(--t3)') + ';">' + _arE(r.pagamento || '') + (r.pagamento_data ? ' ' + _arDt(r.pagamento_data) : '') + '</td><td style="text-align:right;font-size:10px;color:var(--t3);">' + _arR(r.valor) + '</td><td></td></tr>').join('') + rodape;
 }
 function arInvDatas(id) {
   const f = (_ar.d?.faturas_qb || []).find(z => String(z.id) === String(id)); if (!f) return; document.getElementById('arDatasModal')?.remove();
@@ -33669,6 +33697,7 @@ async function arRaioX() {
 }
 function arFiltroMes(v) { _ar.fMes = v; arRender(); }
 function arFiltroTermo(v) { _ar.fTermo = v; arRender(); }
+function arFiltroSit(v) { _ar.fSit = v; arRender(); }
 async function _arAj(body, msg) { try { await finApi('receita_ocorrencia_ajustar', body); toast(msg, 'success'); await arCarregar(); } catch (e) { toast(e.message, 'error'); } }
 function arOcStatus(id, st) { const nota = st === 'cancelada' ? prompt('Motivo do cancelamento (opcional):', '') : ''; if (nota === null) return; _arAj({ id, status: st, nota }, st === 'recebida' ? 'Marcada como recebida' : 'Previsão cancelada'); }
 // v3.221: previsão que já virou fatura no QuickBooks — liga ao nº da fatura e sai da previsão (o QuickBooks passa a valer)
@@ -37604,7 +37633,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.676] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.677] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -37620,7 +37649,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.676';
+window.__ATX_BUILD_ID__ = 'ATX-v3.677';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 setTimeout(() => { try { if (/^#?$/.test(location.hash) && document.getElementById('page-dash')?.classList.contains('active')) nav('s0assuntos', document.querySelector('.sbi[onclick*="s0assuntos"]')); } catch (_) {} }, 600);
 
