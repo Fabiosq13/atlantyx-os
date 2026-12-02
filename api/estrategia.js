@@ -653,6 +653,26 @@ async function pesquisaPreencherIA(usuario, secao = 'mercado') {
     const mercado = { ...P.mercado }; let n = 0; for (const [k] of vazias) { const v = String(o[k] || '').trim(); if (!v) continue; mercado[k] = { ...mercado[k], texto: ('[Rascunho da IA — confirmar] ' + v).slice(0, 1500) }; n++; }
     if (n) await salvar('mercado', mercado); return fim(n);
   }
+  // v3.687: etapa 2 — clientes puxados do sistema (QuickBooks, faturado nos últimos 12 meses, com o motor do cadastro). A IA só
+  // completa porte e setor. "Por que compra" e "o que faria sem nós" NÃO são preenchidos: são a conversa com o cliente.
+  if (secao === 'clientes') {
+    let cli = []; try { const r = await _t(chamar('financeiro', { action: 'margem_caixa', params: { meses: 12 } }), 50000); cli = r.clientes || r.margem_caixa?.clientes || r.data?.clientes || []; }
+    catch (e) { throw Object.assign(new Error('Não consegui ler os clientes do financeiro (QuickBooks): ' + e.message), { status: 502 }); }
+    const motorK = { 'Alocação': 'pessoas', 'Projeto': 'projetos', 'Produto/subscrição': 'produtos' }, nk = v => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+    const top = cli.filter(c => Number(c.faturada) > 0 && c.cliente && c.cliente !== '(sem cliente)').sort((a, b) => b.faturada - a.faturada).slice(0, 15);
+    if (!top.length) throw Object.assign(new Error('O financeiro não devolveu clientes com faturamento nos últimos 12 meses'), { status: 404 });
+    const lista = P.clientes.map(c => ({ ...c })), porNome = new Map(lista.map(c => [nk(c.cliente), c])); let n = 0; const tocados = [];
+    for (const c of top) { let x = porNome.get(nk(c.cliente)), mud = false;
+      if (!x) { x = { id: '', cliente: c.cliente, porte: '', setor: '', motor: '', receita_12m: null, por_que_compra: '', sem_nos: '', falta: '' }; lista.push(x); porNome.set(nk(c.cliente), x); mud = true; }
+      if (!x.motor && motorK[c.motor]) { x.motor = motorK[c.motor]; mud = true; }
+      if (x.receita_12m == null) { x.receita_12m = Math.round(Number(c.faturada)); mud = true; }
+      if (mud) n++; if (!x.porte || !x.setor) tocados.push(x); }
+    if (tocados.length) { try {
+      const o = json(await claude(SYS_P0 + ' Para cada empresa da lista (clientes brasileiros de uma consultoria de dados e IA), devolva o porte ("grande", "média" ou "pequena") e o setor de atuação em até 3 palavras. Se não reconhecer a empresa, devolva "a confirmar" nos dois. JSON: {"<nome exato>":{"porte":"...","setor":"..."}}.', [{ role: 'user', content: 'EMPRESAS:\n' + tocados.map(x => '- ' + x.cliente).join('\n') }], 1500));
+      for (const x of tocados) { const v = o && o[x.cliente]; if (!v) continue; if (!x.porte && v.porte) x.porte = String(v.porte).slice(0, 40); if (!x.setor && v.setor) x.setor = String(v.setor).slice(0, 60); }
+    } catch (_) {} }
+    if (n || tocados.length) await salvar('clientes', lista); return fim(n);
+  }
   if (secao === 'concorrentes') {
     const falta = Math.max(0, 10 - P.concorrentes.length); if (!falta) return fim(0);
     const usr = 'Pesquise na web e liste ' + falta + ' concorrentes REAIS da Atlantyx no Brasil, cobrindo os 4 grupos: consultorias (consultorias grandes de dados e IA), fabricas (fábricas de software / integradoras), internas (equipes internas dos clientes — descreva o tipo, ex.: "área interna de dados de uma distribuidora de energia"), ferramentas (ferramentas prontas de IA e dados). Não repita: ' + (P.concorrentes.map(c => c.nome).join(', ') || '(nenhum ainda)') + (ia?.concorrentes?.length ? '. Candidatos já citados na análise 1.4 (confira antes de usar): ' + ia.concorrentes.map(c => c.nome).filter(Boolean).join(', ') : '') + '.\nPara cada um: nome; grupo (uma das 4 chaves); porte (funcionários ou faixa, se achar; senão "a levantar"); oferta (o que vende, 1 frase); preco ("não público — a levantar", salvo se achar preço publicado); forca (ponto forte, 1 frase); fonte (URL onde você viu).\nJSON: {"concorrentes":[{"nome":"","grupo":"","porte":"","oferta":"","preco":"","forca":"","fonte":""}]}';
