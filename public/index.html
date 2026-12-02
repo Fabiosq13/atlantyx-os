@@ -194,6 +194,7 @@ window.ATX_TODO = (() => {
       else if (!j.ativa && !j.primeiro_acesso) { el.style.display = ''; el.innerHTML = '<span style="color:var(--gold);">⚠ login desligado</span>'; }
       if (j.usuario && j.usuario.trocar_senha) setTimeout(function () { window.atxTrocarSenha(true); }, 800);
       try { if (typeof window._acessoAplicar === 'function') window._acessoAplicar(j); } catch (_) {}
+      try { setTimeout(() => window._abrirCasa && window._abrirCasa(), 50); } catch (_) {}
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
   }).catch(function () {});
@@ -886,8 +887,9 @@ html[data-theme="light"]{--fv2-s1:#2a78d6;--fv2-s1b:#9ec5f4;--fv2-s2:#eb6834;--f
     <div style="font-family:var(--M);font-size:9px;color:var(--t3);margin-top:2px;" id="sidebarBuildId" title="Build atual — click para checar saúde">ATX-carregando...</div>
   </div>
   <nav class="sb-nav">
+    <!-- v3.690: a tela Assuntos · ATLAS (IA central) é a tela principal do sistema; o Dashboard vem em seguida -->
+    <div class="sbi" onclick="nav('s0assuntos',this)">&#127968; Início · IA central (ATLAS)</div>
     <div class="sbi active" onclick="nav('dash',this)">&#9632; Dashboard <span class="nbx gn">LIVE</span></div>
-    <div class="sbi" onclick="nav('s0assuntos',this)">&#10024; Assuntos · ATLAS <span class="nbx gn">novo</span></div>
     <div class="sbi" onclick="nav('s1robos',this)">&#129302; Robôs e custo de IA <span class="nbx gd">admin</span></div>
     <div class="sbi" onclick="nav('s0tv',this)">&#128250; Gestão à vista (TV) <span class="nbx gd">link</span></div>
     <div class="sbi" onclick="nav('s0atv',this)">&#128225; Atlantyx TV &amp; Webinars <span class="nbx gn">ao vivo</span></div>
@@ -7016,7 +7018,7 @@ function nav(p,el){try{document.body.classList.remove('sb-aberto');}catch(_){}do
 // v3.638: Voltar / Início em qualquer tela (histórico de navegação)
 var _navHist=[],_navVolt=false;
 (function(){var _n=nav;nav=function(p,el){var at=(document.querySelector('.page.active')||{}).id;at=at?at.replace(/^page-/,''):null;if(!_navVolt&&at&&at!==p){_navHist.push(at);if(_navHist.length>30)_navHist.shift();}var r=_n.apply(this,arguments);try{var b1=document.getElementById('tbVoltar'),b2=document.getElementById('tbInicio');if(b1)b1.style.display=(p==='dash'?'none':'');if(b2)b2.style.display=(p==='dash'?'none':'');window.scrollTo(0,0);}catch(_){}return r;};
-window.navVoltar=function(){var p=_navHist.pop();while(p&&window._telaPermitida&&!window._telaPermitida(p))p=_navHist.pop();_navVolt=true;try{if(p)nav(p);else window.navInicio();}finally{_navVolt=false;}};window.navInicio=function(){_navHist.length=0;var d=(window._telaPermitida&&!window._telaPermitida('dash'))?(window._telaInicio||'dash'):'dash';nav(d);};})();
+window.navVoltar=function(){var p=_navHist.pop();while(p&&window._telaPermitida&&!window._telaPermitida(p))p=_navHist.pop();_navVolt=true;try{if(p)nav(p);else window.navInicio();}finally{_navVolt=false;}};window._telaCasa=function(){var ok=function(t){return !window._telaPermitida||window._telaPermitida(t);};return ok('s0assuntos')?'s0assuntos':ok('dash')?'dash':(window._telaInicio||'dash');};window.navInicio=function(){_navHist.length=0;var d=window._telaCasa();nav(d,document.querySelector('.sbi[onclick*="\''+d+'\'"]'));};})();
 function addLog(type,msg){const time=new Date().toLocaleTimeString('pt-BR');LOGS.unshift({type,msg,time});if(LOGS.length>200)LOGS.pop();logCount++;document.getElementById('logCnt').textContent=logCount;const _e=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');const el=`<div class="le ${String(type).replace(/[^a-z]/gi,'')}">[${time}] ${_e(msg)}</div>`; /* v3.237: mensagem escapada (nome vindo do Apollo/HubSpot rodava script) */['full-log','dash-log'].forEach(id=>{const box=document.getElementById(id);if(box){box.insertAdjacentHTML('afterbegin',el);if(box.children.length>50)box.lastChild?.remove();}});}
 function clearLog(){document.getElementById('full-log').innerHTML='';document.getElementById('dash-log').innerHTML='';logCount=0;document.getElementById('logCnt').textContent='0';}
 async function api(ep,method='GET',body=null){try{const o={method,headers:{'Content-Type':'application/json'}};if(body)o.body=JSON.stringify(body);const r=await fetch(ep,o);return await r.json();}catch(e){addLog('err','Erro '+ep+': '+e.message);return null;}}
@@ -34123,7 +34125,8 @@ setTimeout(iaEstadoCarregar, 1500);
 
 // ═══ v3.361: BARRA DE ATALHOS (dock) na base da tela — ícones fixos, tela ativa destacada, número de alerta e personalização (fica salva neste navegador) ═══
 const DOCK_CAT = {
-  inicio: { i: '🏠', t: 'Início', ir: () => nav('dash'), ativo: (p, a) => p === 'dash' && !['vendas', 'todo'].includes(a) },
+  inicio: { i: '🏠', t: 'Início', ir: () => window.navInicio(), ativo: (p, a) => p === window._telaCasa() && (p !== 'dash' || !['vendas', 'todo'].includes(a)) },   // v3.690: Início = IA central (ATLAS)
+  painel: { i: '🖥', t: 'Painel', ir: () => nav('dash', document.querySelector('.sbi[onclick*="\'dash\'"]')), ativo: (p, a) => p === 'dash' && !['vendas', 'todo'].includes(a) },
   vendas: { i: '💼', t: 'Vendas', ir: () => { nav('dash'); setTimeout(() => dashAba('vendas'), 250); }, ativo: (p, a) => p === 'dash' && a === 'vendas',
     bdg: () => (typeof _fn !== 'undefined' && _fn.dados && _fn.dados.total_pendencias) || 0, dica: 'negócios com pendência (parados, sem próxima atividade…)' },
   financeiro: { i: '💰', t: 'Financeiro', ir: () => nav('s3dashboard'), ativo: p => p === 's3dashboard' },
@@ -34141,9 +34144,9 @@ const DOCK_CAT = {
   tv: { i: '📺', t: 'TV', ir: () => nav('s0tv'), ativo: p => p === 's0tv' },
   ia: { i: '📊', t: 'Uso IA', ir: () => iaUso(), ativo: () => false },
 };
-const DOCK_PADRAO = ['inicio', 'vendas', 'financeiro', 'pagar', 'projetos', 'todo', 'planejamento'];
+const DOCK_PADRAO = ['inicio', 'painel', 'vendas', 'financeiro', 'pagar', 'projetos', 'todo', 'planejamento'];
 function _dockLista() { if (Array.isArray(window._dockRestrito)) return window._dockRestrito.filter(k => DOCK_CAT[k]);   /* v3.672: perfil restrito usa os atalhos das telas dele */
-  try { const l = JSON.parse(localStorage.getItem('atx_dock') || 'null'); if (Array.isArray(l) && l.length) return l.filter(k => DOCK_CAT[k]).slice(0, 9); } catch (_) {} return DOCK_PADRAO.slice(); }
+  try { const l = JSON.parse(localStorage.getItem('atx_dock') || 'null'); if (Array.isArray(l) && l.length) { if (l.includes('inicio') && !l.includes('painel') && l.length < 9) l.splice(l.indexOf('inicio') + 1, 0, 'painel'); return l.filter(k => DOCK_CAT[k]).slice(0, 9); } } catch (_) {} return DOCK_PADRAO.slice(); }
 function dockRender() {
   const d = document.getElementById('dock'); if (!d) return;
   d.innerHTML = _dockLista().map(k => { const c = DOCK_CAT[k]; return '<button data-k="' + k + '" onclick="dockIr(\'' + k + '\')" title="' + c.t + '"><span class="i">' + c.i + '</span>' + c.t + '<span class="bdg" style="display:none"></span></button>'; }).join('')
@@ -37777,7 +37780,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.689] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.690] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -37793,9 +37796,11 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.689';
+window.__ATX_BUILD_ID__ = 'ATX-v3.690';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
-setTimeout(() => { try { if (/^#?$/.test(location.hash) && document.getElementById('page-dash')?.classList.contains('active')) nav('s0assuntos', document.querySelector('.sbi[onclick*="s0assuntos"]')); } catch (_) {} }, 600);
+// v3.690: vale também depois do login (quando o perfil é aplicado) — só enquanto o usuário ainda não navegou por conta própria
+window._abrirCasa = () => { try { if (window._casaFeita || !/^#?$/.test(location.hash) || !document.getElementById('page-dash')?.classList.contains('active')) return; if (typeof _navHist !== 'undefined' && _navHist.length) return; const d = window._telaCasa ? window._telaCasa() : 's0assuntos'; if (d !== 'dash') { nav(d, document.querySelector('.sbi[onclick*="\'' + d + '\'"]')); if (document.getElementById('page-' + d)?.classList.contains('active')) { window._casaFeita = true; try { _navHist.length = 0; } catch (_) {} } } } catch (_) {} };
+setTimeout(window._abrirCasa, 600); setTimeout(window._abrirCasa, 2500);
 
 // Atualiza os textos da UI com o valor atual
 function atualizarBuildIdUI(id, cor) {
