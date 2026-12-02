@@ -1766,13 +1766,10 @@ async function qbCriarInvoice({ customerId, itemId, valor, descricao, docNumber,
     // DocNumber duplicado é o erro mais comum — tenta de novo sem ele.
     // v2.22: o QuickBooks devolve a mensagem no IDIOMA da conta ("número do documento duplicado")
     // e a regex só cobria inglês — por isso o erro chegava até a tela.
-    if (docNumber && /duplicate|already exists|DocNumber|duplicad|n[úu]mero do documento/i.test(msg)) {
-      delete body.DocNumber;
-      const r2 = await fetch(`${base}/v3/company/${realm}/invoice?minorversion=65`, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
-      const d2 = await r2.json().catch(() => ({}));
-      if (r2.ok) return d2.Invoice;
-      throw new Error('QB Invoice [' + r2.status + ']: ' + (d2.Fault?.Error?.[0]?.Message || msg));
-    }
+    // v3.688: o número da fatura é SEMPRE o número da nota — se o QuickBooks recusar por número repetido, a fatura NÃO é
+    // criada com outra numeração (antes tentava de novo sem número e a fatura saía com o sequencial do QuickBooks)
+    if (docNumber && /duplicate|already exists|DocNumber|duplicad|n[úu]mero do documento/i.test(msg))
+      throw new Error('O QuickBooks recusou o número ' + docNumber + ' porque já existe outra fatura com ele. A fatura não foi criada: o número tem de ser o da nota. Corrija o número da fatura antiga no QuickBooks ou vincule-a ao termo.');
     throw new Error('QB Invoice [' + r.status + ']: ' + msg);
   }
   return d.Invoice;
@@ -1829,9 +1826,12 @@ async function termoEmpresaLancarQb({ empresa_id } = {}) {
         return { lancado: true, ja_existia: true, qb_invoice_id: mesma.Id, qb_invoice_doc: mesma.DocNumber,
           aviso: `A fatura ${mesma.DocNumber} já existia no QuickBooks para este cliente e valor — vinculei em vez de criar outra.` };
       }
-      if (lista.length) console.log(`[FAT] DocNumber ${docN} já usado por outro cliente/valor — vou lançar sem número fixo`);
-    } catch (err) { console.warn('[FAT] verificação de fatura existente:', err.message); }
-  }
+      if (lista.length) { const o = lista[0], msg = `Já existe no QuickBooks a fatura nº ${o.DocNumber} de ${o.CustomerRef?.name || 'outro cliente'} (R$ ${num(o.TotalAmt).toFixed(2).replace('.', ',')}), diferente desta nota (${cliente.nome}, R$ ${valor.toFixed(2).replace('.', ',')}). Como o número da fatura é sempre o da nota, não criei outra: confira o número da nota ou corrija a fatura antiga no QuickBooks.`;
+        await sql`UPDATE termos_empresas SET qb_erro = ${msg} WHERE id = ${empresa_id}`; throw Object.assign(new Error(msg), { status: 409, _numero: true }); } // v3.688
+    } catch (err) { if (err._numero) throw err; console.warn('[FAT] verificação de fatura existente:', err.message); }
+  } else { // v3.688: sem número de nota não há número de fatura
+    const msg = 'A nota desta empresa está sem número. A fatura leva sempre o número da nota: preencha o número e lance de novo.';
+    await sql`UPDATE termos_empresas SET qb_erro = ${msg} WHERE id = ${empresa_id}`; throw Object.assign(new Error(msg), { status: 400 }); }
   try { invoice = await qbCriarInvoice({ customerId: cliente.id, itemId: item.id, valor, descricao, docNumber: e.nf_numero, txnDate: emissao, dueDate: vencimento, retencao: ret.valor > 0 ? { valor: ret.valor, itemId: cfgRet.item_id, origem: ret.origem } : null }, token, realm, sandbox); }
   catch (err) { await sql`UPDATE termos_empresas SET qb_erro = ${err.message} WHERE id = ${empresa_id}`; throw err; }
   await sql`UPDATE termos_empresas SET qb_invoice_id = ${invoice.Id}, qb_invoice_doc = ${invoice.DocNumber || invoice.Id}, qb_lancado_em = NOW(), qb_erro = NULL WHERE id = ${empresa_id}`;

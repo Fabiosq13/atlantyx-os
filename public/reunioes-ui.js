@@ -25,7 +25,7 @@
     m.innerHTML = `<div style="background:var(--bg2);border:1px solid var(--bd2);border-radius:12px;width:min(${largura || 860}px,100%);box-shadow:0 20px 60px rgba(0,0,0,.5);">${html}</div>`;
     document.body.appendChild(m); return m;
   }
-  function fechar() { $('ritModal')?.remove(); if (sala) { clearTimeout(salvarTm); sala = null; } }
+  function fechar() { $('ritModal')?.remove(); if (sala) { clearTimeout(salvarTm); sala = null; } try { if (CR) crono('fechar'); } catch (_) {} }
   const cab = (titulo, sub) => `<div style="display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--bd);"><div style="flex:1;min-width:0;"><div style="font-family:var(--H);font-size:15px;font-weight:700;">${titulo}</div>${sub ? `<div style="font-size:10.5px;color:var(--t2);margin-top:2px;">${sub}</div>` : ''}</div><button class="btn btn-g" onclick="RITOS.fechar()">✕</button></div>`;
 
   function abrir() {
@@ -138,10 +138,77 @@
         ${u.ata ? `<div style="margin-top:10px;border:1px solid var(--bd);border-radius:8px;padding:10px;background:var(--bg3);"><div style="font-family:var(--M);font-size:9.5px;text-transform:uppercase;color:var(--t2);margin-bottom:4px;">Ata${u.ata_enviada_em ? ' · enviada ' + quando(u.ata_enviada_em) : ''}</div><div style="font-size:12px;white-space:pre-wrap;line-height:1.55;">${esc(u.ata)}</div></div>` : ''}
       </div>`;
     const m = modal(cab(`🚪 ${esc(r.nome)} · ${br(u.data)} ${esc(r.hora)}`, `${esc(r.dia_nome)} · ${r.duracao_min} min · ${esc(ST[u.status] || u.status)}${u.pauta_enviada_em ? ' · pauta enviada ' + quando(u.pauta_enviada_em) : ''} · ${(r.participantes || []).length} participante(s)`)
-      + `<div style="display:flex;gap:6px;flex-wrap:wrap;padding:10px 18px;border-bottom:1px solid var(--bd);"><a class="btn btn-gn" style="font-size:10.5px;" href="${esc(r.sala_video)}" target="_blank" rel="noopener" onclick="RITOS.emAndamento()">🎥 Entrar na videochamada</a>
+      + `<div style="display:flex;gap:6px;flex-wrap:wrap;padding:10px 18px;border-bottom:1px solid var(--bd);"><a class="btn btn-gn" style="font-size:10.5px;" href="${esc(r.sala_video)}" target="_blank" rel="noopener" onclick="RITOS.emAndamento()">🎥 Entrar na videochamada</a><button class="btn btn-g" style="font-size:10.5px;" title="Cronômetro em que cada participante tem o seu tempo de fala (verde, amarelo na reta final, vermelho quando estoura)" onclick="RITOS.cronoAbrir()">⏱ Tempo por participante</button>
         ${P ? `<button class="btn btn-g" style="font-size:10.5px;" id="ritBtGerar" onclick="RITOS.gerarPauta()">↻ Remontar a pauta</button><button class="btn btn-g" style="font-size:10.5px;" onclick="RITOS.previa()">👁 Ver o e-mail da pauta</button><button class="btn btn-g" style="font-size:10.5px;" onclick="RITOS.enviarPauta()">📨 ${u.pauta_enviada_em ? 'Reenviar' : 'Enviar'} a pauta</button>
         <span style="flex:1;"></span><button class="btn btn-p" style="font-size:10.5px;" id="ritBtAta" onclick="RITOS.gerarAta()">✍ ${u.ata ? 'Refazer a ata' : 'Encerrar e gerar a ata'}</button>${u.ata ? `<button class="btn btn-g" style="font-size:10.5px;" onclick="RITOS.enviarAta()">📨 Enviar a ata</button>` : ''}` : ''}</div>` + corpo, 980);
     return m;
+  }
+
+  // ═══ v3.688 · CRONÔMETRO POR PARTICIPANTE (opção da sala) ═══
+  // Cada participante tem o seu tempo de fala. Relógio regressivo com semáforo: verde → amarelo (reta final) → vermelho (estourou,
+  // passa a contar o excesso). Fica num painel flutuante, fora do modal, para não zerar quando a sala é redesenhada.
+  let CR = null, crTick = null;
+  const crNome = e => { const s = String(e || '').split('@')[0].replace(/[._-]+/g, ' ').trim(); return s ? s.replace(/\b\w/g, c => c.toUpperCase()) : 'Participante'; };
+  const crFmt = s => { const n = Math.abs(Math.round(s)), m = Math.floor(n / 60), x = n % 60; return (s < 0 ? '+' : '') + m + ':' + String(x).padStart(2, '0'); };
+  const crChave = () => 'atx_crono_' + (sala?.rito?.id || 'geral');
+  function crBip(n) { try { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; const c = CR._ac || (CR._ac = new AC()); for (let i = 0; i < n; i++) { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = n > 1 ? 660 : 880; g.gain.value = 0.12; o.connect(g); g.connect(c.destination); o.start(c.currentTime + i * 0.28); o.stop(c.currentTime + i * 0.28 + 0.18); } } catch (_) {} }
+  function crGuardar() { try { localStorage.setItem(crChave(), JSON.stringify(CR.lista.map(p => ({ nome: p.nome, seg: p.seg })))); } catch (_) {} }
+  function cronoAbrir() {
+    if (!sala) return; if (CR) return cronoRender();
+    const r = sala.rito, nomes = (r.participantes || []).map(crNome); let salvo = null; try { salvo = JSON.parse(localStorage.getItem(crChave()) || 'null'); } catch (_) {}
+    const cada = Math.max(60, Math.round(((+r.duracao_min || 45) * 60) / Math.max(1, nomes.length) / 30) * 30);
+    CR = { lista: (Array.isArray(salvo) && salvo.length ? salvo : nomes.map(n => ({ nome: n, seg: cada }))).map(p => ({ nome: String(p.nome || 'Participante').slice(0, 60), seg: Math.max(10, +p.seg || cada), usado: 0, avisou: 0 })), i: 0, rodando: false, ult: 0, cfg: false, rito: r.nome };
+    if (!CR.lista.length) { CR.lista.push({ nome: 'Participante 1', seg: 300, usado: 0, avisou: 0 }); CR.cfg = true; }
+    crTick = setInterval(crPasso, 250); cronoRender();
+  }
+  function crPasso() {
+    if (!CR || !CR.rodando) return; const agora = Date.now(), p = CR.lista[CR.i]; if (!p) return; p.usado += (agora - CR.ult) / 1000; CR.ult = agora;
+    const rest = p.seg - p.usado, lim = Math.max(15, Math.min(60, p.seg * 0.2));
+    if (rest <= lim && p.avisou < 1) { p.avisou = 1; crBip(1); } if (rest <= 0 && p.avisou < 2) { p.avisou = 2; crBip(3); }
+    cronoPintar();
+  }
+  const crCor = p => { const rest = p.seg - p.usado, lim = Math.max(15, Math.min(60, p.seg * 0.2)); return rest <= 0 ? '#dc2626' : rest <= lim ? '#d97706' : '#16a34a'; };
+  function cronoPintar() {
+    const p = CR.lista[CR.i], el = $('crTempo'); if (!p || !el) return; const rest = p.seg - p.usado, cor = crCor(p);
+    el.textContent = crFmt(rest > 0 ? Math.ceil(rest) : rest); el.style.color = cor; const b = $('crBarra'); if (b) { b.style.width = Math.max(0, Math.min(100, (p.usado / p.seg) * 100)) + '%'; b.style.background = cor; }
+    const st = $('crEstado'); if (st) st.textContent = rest <= 0 ? 'tempo estourado' : cor === '#d97706' ? 'reta final' : CR.rodando ? 'falando' : 'parado';
+    const u = $('crUso' + CR.i); if (u) u.textContent = crFmt(p.usado); const t = $('crTotal'); if (t) t.textContent = crFmt(CR.lista.reduce((s, x) => s + x.usado, 0)) + ' de ' + crFmt(CR.lista.reduce((s, x) => s + x.seg, 0));
+    const box = $('ritCrono'); if (box) box.style.borderColor = CR.rodando ? cor : 'var(--bd2)';
+  }
+  function cronoRender() {
+    let box = $('ritCrono'); if (!box) { box = document.createElement('div'); box.id = 'ritCrono'; box.style.cssText = 'position:fixed;right:16px;bottom:16px;width:340px;max-width:calc(100vw - 24px);max-height:calc(100vh - 32px);overflow:auto;z-index:9100;background:var(--bg2);border:2px solid var(--bd2);border-radius:12px;box-shadow:0 14px 44px rgba(0,0,0,.55);'; document.body.appendChild(box); }
+    const p = CR.lista[CR.i] || CR.lista[0], bt = (rot, fn, cls, tit) => `<button class="btn ${cls || 'btn-g'}" style="font-size:10.5px;" title="${tit || ''}" onclick="RITOS.crono('${fn}')">${rot}</button>`;
+    const linhas = CR.lista.map((x, i) => CR.cfg
+      ? `<div style="display:flex;gap:4px;align-items:center;margin-bottom:4px;"><input class="fi" style="flex:1;font-size:11px;" value="${esc(x.nome)}" onchange="RITOS.crono('nome',${i},this.value)"/><input class="fi" type="number" min="0.5" step="0.5" style="width:58px;font-size:11px;" title="minutos" value="${Math.round(x.seg / 6) / 10}" onchange="RITOS.crono('min',${i},this.value)"/><button class="btn" style="font-size:10px;padding:2px 6px;" title="Subir na ordem" onclick="RITOS.crono('sobe',${i})">↑</button><button class="btn" style="font-size:10px;padding:2px 6px;" title="Tirar da lista" onclick="RITOS.crono('tira',${i})">✕</button></div>`
+      : `<div onclick="RITOS.crono('vez',${i})" style="display:flex;gap:6px;align-items:center;padding:4px 6px;border-radius:6px;cursor:pointer;font-size:11.5px;${i === CR.i ? 'background:var(--bg4);font-weight:700;' : ''}"><span style="width:8px;height:8px;border-radius:50%;background:${x.usado > 0 ? crCor(x) : 'var(--bd2)'};flex-shrink:0;"></span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(x.nome)}</span><span style="font-family:var(--M);font-size:10.5px;color:var(--t2);"><span id="crUso${i}">${crFmt(x.usado)}</span> / ${crFmt(x.seg)}</span></div>`).join('');
+    box.innerHTML = `<div style="display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--bd);"><b style="font-size:12px;flex:1;">⏱ Tempo por participante</b>${bt(CR.cfg ? '✔ Pronto' : '⚙ Tempos', 'cfg', CR.cfg ? 'btn-p' : 'btn-g', 'Nomes, minutos de cada um e ordem')}<button class="btn" style="font-size:10.5px;" title="Fechar o cronômetro" onclick="RITOS.crono('fechar')">✕</button></div>
+      <div style="padding:10px;">${CR.cfg ? `<div style="font-size:10.5px;color:var(--t3);margin-bottom:6px;">Nome e minutos de fala de cada participante.</div>${linhas}<div style="display:flex;gap:4px;margin-top:6px;"><input class="fi" id="crNovo" style="flex:1;font-size:11px;" placeholder="Incluir participante" onkeydown="if(event.key==='Enter')RITOS.crono('inclui')"/>${bt('＋', 'inclui')}</div><div style="display:flex;gap:4px;align-items:center;margin-top:6px;font-size:10.5px;color:var(--t2);">Mesmo tempo para todos: <input class="fi" id="crIgual" type="number" min="0.5" step="0.5" style="width:58px;font-size:11px;" placeholder="min"/>${bt('Aplicar', 'igual')}</div>`
+        : `<div style="text-align:center;"><div style="font-size:12.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(p.nome)}</div><div id="crTempo" style="font-family:var(--M);font-size:54px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums;">0:00</div><div id="crEstado" style="font-size:10.5px;color:var(--t2);"></div>
+          <div style="height:6px;background:var(--bg4);border-radius:3px;margin:8px 0;overflow:hidden;"><div id="crBarra" style="height:100%;width:0;"></div></div>
+          <div style="display:flex;gap:5px;justify-content:center;flex-wrap:wrap;">${bt(CR.rodando ? '⏸ Pausar' : '▶ Iniciar', 'play', 'btn-gn')}${bt('⏭ Próximo', 'prox', 'btn-p', 'Passa a palavra ao próximo e já inicia o tempo dele')}${bt('+1 min', 'mais', '', 'Dá mais 1 minuto a quem está falando')}${bt('↺', 'zera', '', 'Zera o tempo de quem está falando')}</div></div>
+          <div style="margin-top:10px;border-top:1px solid var(--bd);padding-top:6px;">${linhas}</div>
+          <div style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:10.5px;color:var(--t2);"><span style="flex:1;">Total falado: <b id="crTotal"></b></span>${bt('📝 Lançar nas notas', 'notas', '', 'Escreve nas notas da reunião o tempo que cada um usou')}</div>`}</div>`;
+    if (!CR.cfg) cronoPintar();
+  }
+  function crono(acao, i, v) {
+    if (!CR) return; const p = CR.lista[CR.i], parar = () => { crPasso(); CR.rodando = false; }, tocar = () => { CR.rodando = true; CR.ult = Date.now(); };
+    if (acao === 'fechar') { clearInterval(crTick); crTick = null; $('ritCrono')?.remove(); try { CR._ac?.close(); } catch (_) {} CR = null; return; }
+    if (acao === 'play') { if (CR.rodando) parar(); else tocar(); }
+    else if (acao === 'prox') { parar(); CR.i = (CR.i + 1) % CR.lista.length; tocar(); }
+    else if (acao === 'vez') { const rod = CR.rodando; parar(); CR.i = i; if (rod) tocar(); }
+    else if (acao === 'mais') { p.seg += 60; p.avisou = p.seg - p.usado > 0 ? 0 : p.avisou; }
+    else if (acao === 'zera') { p.usado = 0; p.avisou = 0; CR.ult = Date.now(); }
+    else if (acao === 'cfg') { if (!CR.cfg) parar(); CR.cfg = !CR.cfg; if (!CR.cfg) crGuardar(); }
+    else if (acao === 'nome') { CR.lista[i].nome = String(v || '').trim().slice(0, 60) || 'Participante'; return; }
+    else if (acao === 'min') { const m = parseFloat(String(v).replace(',', '.')); if (m > 0) { CR.lista[i].seg = Math.round(m * 60); CR.lista[i].avisou = 0; } return; }
+    else if (acao === 'sobe') { if (i > 0) { const L = CR.lista; [L[i - 1], L[i]] = [L[i], L[i - 1]]; } }
+    else if (acao === 'tira') { if (CR.lista.length > 1) { CR.lista.splice(i, 1); CR.i = Math.min(CR.i, CR.lista.length - 1); } }
+    else if (acao === 'inclui') { const n = ($('crNovo')?.value || '').trim(); if (n) CR.lista.push({ nome: n.slice(0, 60), seg: CR.lista[0]?.seg || 300, usado: 0, avisou: 0 }); }
+    else if (acao === 'igual') { const m = parseFloat(String($('crIgual')?.value || '').replace(',', '.')); if (m > 0) CR.lista.forEach(x => { x.seg = Math.round(m * 60); x.avisou = 0; }); }
+    else if (acao === 'notas') { parar(); if (!sala) return;
+      const txt = '⏱ Tempo de fala: ' + CR.lista.filter(x => x.usado >= 1).map(x => x.nome + ' ' + crFmt(x.usado) + (x.usado > x.seg ? ' (passou ' + crFmt(x.usado - x.seg) + ')' : '')).join(' · ');
+      const novo = ((sala.reuniao.notas || '').replace(/\n?⏱ Tempo de fala:.*$/m, '').trimEnd() + '\n' + txt).trim(); notasSet(novo); const ta = $('ritNotas'); if (ta) ta.value = novo; nota('Tempos lançados nas notas da reunião'); }
+    cronoRender();
   }
   const _assunto = id => (sala?.reuniao?.assuntos || []).find(a => a.id === id);
   function agendarSalvar() { clearTimeout(salvarTm); const el = $('ritSalvo'); if (el) el.textContent = 'salvando…'; salvarTm = setTimeout(salvarSala, 900); }
@@ -183,5 +250,5 @@
     try { const x = await api('ata_enviar', { id: sala.reuniao.id }); nota('Ata enviada a ' + x.enviado_para.length + ' participante(s)'); sala = await api('reuniao_obter', { id: sala.reuniao.id }); renderSala(); }
     catch (e) { nota(e.message, 'error'); }
   }
-  window.RITOS = { abrir, carregar, editar, salvar, excluir, alternar, convite, baixarIcs, abrirSala, fechar, status, campo, notas: notasSet, incluir, emAndamento, gerarPauta, previa, enviarPauta, gerarAta, enviarAta, _estado: () => ({ D, sala }) };
+  window.RITOS = { abrir, carregar, editar, salvar, excluir, alternar, convite, baixarIcs, abrirSala, fechar, status, campo, notas: notasSet, incluir, emAndamento, gerarPauta, previa, enviarPauta, gerarAta, enviarAta, cronoAbrir, crono, _crono: () => CR, _estado: () => ({ D, sala }) };
 })();
