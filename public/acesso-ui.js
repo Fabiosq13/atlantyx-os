@@ -51,8 +51,39 @@
         <td style="padding:7px 6px;">${u.ativo ? '<span style="color:var(--green,#22d3a3);">ativo</span>' : '<span style="color:var(--t3);">inativo</span>'}${u.trocar_senha ? ' <span style="color:var(--gold);font-size:10px;">· troca a senha no próximo acesso</span>' : ''}</td>
         <td style="padding:7px 6px;color:var(--t2);">${u.ultimo_login ? new Date(u.ultimo_login).toLocaleString('pt-BR').substring(0, 17) : '—'}</td>
         <td style="padding:7px 6px;text-align:right;white-space:nowrap;"><button class="btn" style="font-size:10px;" onclick="ACESSO.usuarioForm('${u.id}')">✎ Editar</button> <button class="btn" style="font-size:10px;color:var(--red);" onclick="ACESSO.usuarioExcluir('${u.id}')">🗑</button></td></tr>`).join('')}
-      </table></div></div><div id="acsUsrForm"></div>`;
+      </table></div></div><div id="acsUsrForm"></div><div id="acsMcp"></div>`;
+    mcpCarregar();
   }
+
+  // ── v3.692 · Conexões de IA externas (MCP) — chaves para uma LLM (Claude, ChatGPT…) CONSULTAR o Atlantyx OS ──
+  const M = { d: null, nova: null };
+  async function mcpApi(action, dados) { const r = await fetch('/api/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action }, dados || {})) }); const d = await r.json().catch(() => ({ success: false, error: 'HTTP ' + r.status })); if (!d.success) throw new Error(d.error || 'falha'); return d; }
+  async function mcpCarregar() { const box = $('acsMcp'); if (!box) return; try { M.d = await mcpApi('chaves_listar'); mcpRender(); } catch (e) { box.innerHTML = `<div class="panel" style="margin-top:12px;"><div class="pb" style="color:var(--red);font-size:11.5px;">Conexões de IA externas: ${esc(e.message)}</div></div>`; } }
+  function mcpRender() {
+    const box = $('acsMcp'), D = M.d; if (!box || !D) return; const url = location.origin + '/api/mcp', dt = v => v ? new Date(v).toLocaleString('pt-BR').substring(0, 17) : '—';
+    box.innerHTML = `<div class="panel" style="margin-top:14px;"><div class="ph"><div class="pt">🔌 Conexões de IA externas (MCP) · só consulta</div></div><div class="pb">
+      <div style="font-size:11px;color:var(--t2);line-height:1.6;margin-bottom:10px;">Uma IA externa (Claude, ChatGPT ou outra que fale MCP) se conecta ao Atlantyx OS e <b>consulta</b> vendas, financeiro e projetos pela conversa. Ela não altera nada: para mudar algo, continua valendo a tela do sistema. Cada conexão tem uma chave própria, limitada às áreas escolhidas, e pode ser revogada a qualquer momento.</div>
+      ${M.nova ? `<div style="border:1px solid var(--gold);border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:11.5px;"><b style="color:var(--gold);">Chave criada — copie agora. Ela não será mostrada de novo.</b>
+        <div style="margin-top:6px;">Endereço do servidor: <code style="user-select:all;">${esc(url)}</code></div>
+        <div style="margin-top:4px;">Cabeçalho: <code>x-api-key</code> · valor: <code style="user-select:all;word-break:break-all;">${esc(M.nova)}</code></div>
+        <div style="margin-top:6px;color:var(--t2);">No Claude: Personalizar → Conectores → Adicionar conector personalizado → cole o endereço, escolha "sem login" e informe a chave como cabeçalho <code>x-api-key</code>. Guarde a chave como uma senha: quem tiver, consulta os dados das áreas liberadas.</div>
+        <button class="btn" style="font-size:10px;margin-top:8px;" onclick="navigator.clipboard.writeText('${esc(M.nova)}').then(()=>toast('Chave copiada','success'))">Copiar a chave</button> <button class="btn" style="font-size:10px;" onclick="ACESSO.mcpFecharNova()">Já copiei</button></div>` : ''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px;">
+        <div class="fg" style="margin:0;flex:1;min-width:200px;"><label class="fl">Nome da conexão</label><input class="fi" id="acsM_nome" placeholder="ex.: Claude do Fabio"/></div>
+        <div class="fg" style="margin:0;"><label class="fl">Usuário responsável</label><select class="fsel" id="acsM_login">${S.usuarios.map(u => `<option value="${esc(u.login)}">${esc(u.nome || u.login)}</option>`).join('')}</select></div>
+        <div class="fg" style="margin:0;"><label class="fl">Áreas que a IA pode consultar</label><div style="display:flex;gap:10px;font-size:11.5px;padding:6px 0;">${Object.entries(D.areas).map(([k, v]) => `<label style="display:flex;gap:4px;align-items:center;cursor:pointer;"><input type="checkbox" class="acsM_area" value="${k}"/> ${esc(v)}</label>`).join('')}</div></div>
+        <button class="btn btn-gn" onclick="ACESSO.mcpCriar()">+ Criar chave</button></div>
+      <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:11.5px;min-width:680px;"><tr style="text-align:left;color:var(--t2);font-family:var(--M);font-size:9px;text-transform:uppercase;"><th style="padding:6px;">Conexão</th><th style="padding:6px;">Responsável</th><th style="padding:6px;">Áreas</th><th style="padding:6px;">Chave</th><th style="padding:6px;">Criada</th><th style="padding:6px;">Último uso</th><th style="padding:6px;">Consultas</th><th></th></tr>
+      ${D.chaves.length ? D.chaves.map(c => `<tr style="border-top:1px solid var(--bd);${c.revogada ? 'opacity:.5;' : ''}"><td style="padding:7px 6px;font-weight:700;">${esc(c.nome)}</td><td style="padding:7px 6px;">${esc(c.login || '—')}</td><td style="padding:7px 6px;">${(c.areas || []).map(a => esc(a)).join(', ')}</td><td style="padding:7px 6px;font-family:var(--M);">…${esc(c.final)}</td><td style="padding:7px 6px;color:var(--t2);">${dt(c.criada_em)}</td><td style="padding:7px 6px;color:var(--t2);">${dt(c.ultimo_uso)}</td><td style="padding:7px 6px;">${c.usos}</td>
+        <td style="padding:7px 6px;text-align:right;">${c.revogada ? '<span style="color:var(--red);font-size:10px;">revogada</span>' : `<button class="btn" style="font-size:10px;color:var(--red);" onclick="ACESSO.mcpRevogar('${c.id}')">Revogar</button>`}</td></tr>`).join('') : '<tr><td colspan="8" style="padding:12px 6px;color:var(--t3);">Nenhuma conexão criada.</td></tr>'}</table></div>
+      <details style="margin-top:10px;"><summary style="cursor:pointer;font-size:11px;color:var(--blue);">O que a IA consegue consultar (${D.ferramentas.length} consultas) e últimas chamadas (${D.log.length})</summary>
+        <div style="font-size:11px;color:var(--t2);margin-top:6px;line-height:1.6;">${D.ferramentas.map(f => `<div><b>${esc(f.titulo)}</b> <span style="color:var(--t3);">(${esc(f.area)})</span> — ${esc(f.desc)}</div>`).join('')}</div>
+        <div style="font-size:10.5px;color:var(--t2);margin-top:8px;">${D.log.length ? D.log.map(l => `<div>${dt(l.em)} · ${esc(l.de)} · ${esc(l.ferramenta)} · ${l.ok ? 'ok' : '<span style="color:var(--red);">falhou</span>'} · ${l.ms} ms</div>`).join('') : 'Nenhuma chamada ainda.'}</div></details>
+    </div></div>`;
+  }
+  async function mcpCriar() { const nome = ($('acsM_nome')?.value || '').trim(), areas = [...document.querySelectorAll('.acsM_area:checked')].map(x => x.value); try { const r = await mcpApi('chave_criar', { nome, areas, login: $('acsM_login')?.value || '' }); M.nova = r.texto; await mcpCarregar(); } catch (e) { nota(e.message, 'error'); } }
+  async function mcpRevogar(id) { if (!confirm('Revogar esta conexão? A IA que usa esta chave para de consultar na hora. Não dá para desfazer.')) return; try { await mcpApi('chave_revogar', { id }); nota('Conexão revogada'); await mcpCarregar(); } catch (e) { nota(e.message, 'error'); } }
+  function mcpFecharNova() { M.nova = null; mcpRender(); }
   function usuarioForm(id) {
     const u = S.usuarios.find(x => x.id === id) || { ativo: true, trocar_senha: true, perfil_id: (S.perfis.find(p => !p.admin) || S.perfis[0] || {}).id };
     $('acsUsrForm').innerHTML = `<div class="panel" style="margin-top:12px;border:1px solid var(--blue);"><div class="ph"><div class="pt">${id ? 'Editar usuário' : 'Novo usuário'}</div></div><div class="pb">
@@ -185,5 +216,5 @@
       nota((mudar.length ? mudar.length + ' usuário(s) agora com o perfil ' + nomeP : 'Nenhuma mudança') + (tirar.length ? ' · ' + tirar.length + ' saiu(ram)' : '')); await carregarTudo(); rPerfis();
     } catch (e) { nota(e.message, 'error'); }
   }
-  window.ACESSO = { perfilVendas, perfilFinanceiro, associar, associarSalvar, abrir, usuarioForm, usuarioSalvar, usuarioExcluir, trocarPerfil, perfilForm, perfilSalvar, perfilExcluir, sincronizar, telasSalvar, coluna, matrizSalvar };
+  window.ACESSO = { mcpCriar, mcpRevogar, mcpFecharNova, perfilVendas, perfilFinanceiro, associar, associarSalvar, abrir, usuarioForm, usuarioSalvar, usuarioExcluir, trocarPerfil, perfilForm, perfilSalvar, perfilExcluir, sincronizar, telasSalvar, coluna, matrizSalvar };
 })();
