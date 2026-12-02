@@ -3,10 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { retencaoDe, vencimentoDe, PCT_PADRAO } from '../lib/retencao-fatura.js';
 
-test('padrão de 6% quando não há valor informado, retenção lida da nota nem regra do cliente', () => {
-  assert.equal(PCT_PADRAO, 6);
-  assert.deepEqual(retencaoDe({ bruto: 1000, padrao: 6 }), { valor: 60, pct: 6, origem: 'padrão (6%)' });
-  assert.deepEqual(retencaoDe({ bruto: 1403.76, padrao: 6 }), { valor: 84.23, pct: 6, origem: 'padrão (6%)' });
+test('padrão de 6,15% quando não há valor informado, retenção lida da nota nem regra do cliente', () => {
+  assert.equal(PCT_PADRAO, 6.15);
+  assert.deepEqual(retencaoDe({ bruto: 1000, padrao: PCT_PADRAO }), { valor: 61.5, pct: 6.15, origem: 'padrão (6,15%)' });
+  assert.deepEqual(retencaoDe({ bruto: 1403.76, padrao: PCT_PADRAO }), { valor: 86.33, pct: 6.15, origem: 'padrão (6,15%)' });
 });
 test('o mais específico vence o padrão: informado à mão, nota fiscal, regra do cliente', () => {
   assert.equal(retencaoDe({ bruto: 1000, padrao: 6, manual: { valor: 0 } }).valor, 0);

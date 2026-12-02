@@ -1802,7 +1802,7 @@ async function termoEmpresaLancarQb({ empresa_id } = {}) {
   const item = await qbItemPadrao(token, realm, sandbox);
   const valor = e.nf_valor != null ? num(e.nf_valor) : num(e.valor_parcela);
   // v3.246: a fatura sai já descontada do imposto retido na fonte (linha negativa) — total = líquido que o cliente paga
-  // v3.684: sem valor informado, sem retenção lida da nota e sem regra do cliente, vale o padrão de 6% (ajustável em fat:retencao_cfg.pct_padrao; 0 desliga)
+  // v3.684: sem valor informado, sem retenção lida da nota e sem regra do cliente, vale o padrão de 6,15% (ajustável em fat:retencao_cfg.pct_padrao; 0 desliga)
   const cfgRet = await _retCfg(), ret = await _retEmpresa(e, valor, null, cfgRet, cfgRet.pct_padrao != null ? Number(cfgRet.pct_padrao) : RET.PCT_PADRAO);
   const _dS = x => x ? String(x instanceof Date ? x.toISOString() : x).substring(0, 10) : null, emissao = /^\d{4}-\d{2}-\d{2}$/.test(_dS(e.nf_data) || '') ? _dS(e.nf_data) : _hojeBRf(), vencimento = RET.vencimentoDe(emissao, 30);
   if (ret.valor > 0 && !cfgRet.item_id) {
