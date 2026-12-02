@@ -53,7 +53,8 @@
     ['Criar', 'Agente de ' + a, 'Roda sozinho, só com ações seguras', { pedir: ['agente', 'Agente que acompanha ' + a + ' toda semana e me avisa o que exige decisão'] }],
     ['Criar', 'Tela nova de ' + a, 'Vai para revisão antes de entrar no menu', { pedir: ['tela', 'Tela com o resumo de ' + a + ' e os itens que precisam de ação'] }]];
 
-  const S = { cat: null, assunto: 'marketing', itens: [], aguardando: 0, atividade: null, sel: 0, tipo: 'analise', ocupado: false };
+  // v3.691: sem assunto escolhido (assunto = '') a tela fica em FEED — o que aconteceu e o que espera decisão, de todos os assuntos
+  const S = { cat: null, assunto: '', salvarEm: 'estrategia', acoes: [], itens: [], aguardando: 0, atividade: null, sel: 0, tipo: 'analise', ocupado: false };
   const nomeA = k => (S.cat?.assuntos || {})[k] || k;
   const opcoes = () => (OPC[S.assunto] || (TELAS[S.assunto] || []).map(t => ['Ver', t[0], 'Abre a tela', { ir: t[1] }]).concat(GENERICO(nomeA(S.assunto))).slice(0, 10)).map((o, i) => ({ g: o[0], t: o[1], s: o[2], a: o[3], n: (i + 1) % 10 }));
 
@@ -62,19 +63,50 @@
     try { if (!S.cat) S.cat = await api('atlas_catalogo'); await carregar(); } catch (e) { box.innerHTML = '<div style="padding:30px;color:#B42318;">Erro: ' + esc(e.message) + '</div>'; }
   }
   async function carregar() {
-    const d = await api('atlas_listar', { assunto: S.assunto }); S.itens = d.itens || []; S.aguardando = d.aguardando || 0; S.atividade = d.atividade; render();
+    const d = await api('atlas_listar', S.assunto ? { assunto: S.assunto } : {}); S.itens = d.itens || []; S.aguardando = d.aguardando || 0; S.atividade = d.atividade; render();
+    if (!S.assunto) api('acoes_listar').then(r => { S.acoes = r.itens || []; if (!S.assunto) render(); }).catch(() => {});
   }
   function trocar(a) { S.assunto = a; S.sel = 0; carregar().catch(e => nota(e.message, 'error')); }
 
+  // ── FEED (tela inicial, sem assunto) ──
+  const haQuanto = iso => { const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)); return m < 1 ? 'agora' : m < 60 ? 'há ' + m + ' min' : m < 1440 ? 'há ' + Math.round(m / 60) + ' h' : m < 2880 ? 'ontem' : 'há ' + Math.round(m / 1440) + ' dias'; };
+  function feedItens() {
+    const F = [];
+    S.itens.forEach(i => { const a = nomeA(i.assunto), ic = ICO[i.assunto] || '📁', tp = S.cat.tipos[i.tipo] || i.tipo;
+      if (i.aprovacao === 'pedida' && i.pode_aprovar && i.estado !== 'publicado') F.push({ fixo: 1, em: i.atualizado_em || i.criado_em, ic: '🔔', a, k: i.assunto, t: 'Aprovação pedida: ' + i.titulo, p: tp + ' criado por ' + (i.criado_por || '—') + '. Revise e publique ou devolva.', b: 'Revisar', f: "ASSUNTOS.ver('" + i.id + "')", hot: 1 });
+      else if (i.estado === 'publicado') F.push({ em: i.publicado_em || i.atualizado_em || i.criado_em, ic, a, k: i.assunto, t: tp + ' publicado: ' + i.titulo, p: 'Disponível em ' + a + ' › ' + (S.cat.pastas[i.tipo] || '') + '.', b: 'Abrir', f: "ASSUNTOS.ver('" + i.id + "')" });
+      else if (i.meu) F.push({ em: i.atualizado_em || i.criado_em, ic, a, k: i.assunto, t: (i.estado === 'teste' ? 'Em teste: ' : 'Rascunho seu: ') + i.titulo, p: tp + ' — ' + (i.estado === 'teste' ? 'confira o resultado e publique quando estiver bom.' : 'só você vê. Teste e publique quando estiver bom.'), b: 'Continuar', f: "ASSUNTOS.ver('" + i.id + "')" });
+      else F.push({ em: i.atualizado_em || i.criado_em, ic, a, k: i.assunto, t: tp + ' em preparo: ' + i.titulo, p: 'Criado por ' + (i.criado_por || '—') + '.', b: 'Ver', f: "ASSUNTOS.ver('" + i.id + "')" }); });
+    (S.acoes || []).forEach(x => { const ir = "nav('s1acoessis',document.querySelector('.sbi[onclick*=s1acoessis]'))";
+      if (x.status === 'proposta') F.push({ fixo: 1, em: x.criado_em, ic: '⚡', a: 'Ações do sistema', t: 'A IA propõe: ' + x.titulo, p: (x.executor || x.tipo) + ' — nada é executado antes da sua aprovação.', b: 'Decidir', f: ir, hot: 1 });
+      else if (['executada', 'concluida', 'falhou', 'erro'].includes(x.status)) F.push({ em: (x.log && x.log.length && x.log[x.log.length - 1].em) || x.criado_em, ic: /falh|erro/.test(x.status) ? '⚠️' : '✅', a: 'Ações do sistema', t: (/falh|erro/.test(x.status) ? 'Ação falhou: ' : 'Ação executada: ') + x.titulo, p: (x.log && x.log.length && x.log[x.log.length - 1].t) || '', b: 'Ver', f: ir }); });
+    return F.filter(x => x.em).sort((x, y) => (y.fixo || 0) - (x.fixo || 0) || String(y.em).localeCompare(String(x.em)));
+  }
+  function renderFeed(box) {
+    const F = feedItens(), prec = F.filter(x => x.fixo), outros = Object.keys(S.cat.assuntos).filter(k => !TABS.includes(k)), hoje = new Date().toISOString().slice(0, 10), deHoje = F.filter(x => String(x.em).slice(0, 10) === hoje).length;
+    box.innerHTML = '<div class="as-tabs"><button class="as-tab on" onclick="ASSUNTOS.trocar(\'\')">🏠 Início</button>' + TABS.filter(k => S.cat.assuntos[k]).map(k => '<button class="as-tab" onclick="ASSUNTOS.trocar(\'' + k + '\')">' + (ICO[k] || '📁') + ' ' + esc(nomeA(k)) + '</button>').join('')
+      + '<select class="as-more" onchange="if(this.value)ASSUNTOS.trocar(this.value)"><option value="">Mais assuntos ▾</option>' + outros.map(k => '<option value="' + k + '">' + esc(nomeA(k)) + '</option>').join('') + '</select></div>'
+      + '<div class="as-hero"><div class="as-orb"></div><div><h1>Atlantyx OS: <b>' + (prec.length ? prec.length + ' item(ns) esperando a sua decisão' : 'nada esperando a sua decisão') + '</b>.</h1>'
+      + '<div class="as-kp"><div><small>Precisam de você</small><b>' + prec.length + '</b></div><div><small>Movimentos hoje</small><b>' + deHoje + '</b></div><div><small>No feed</small><b>' + F.length + '</b></div><div><small>Assuntos</small><b>' + Object.keys(S.cat.assuntos).length + '</b></div></div></div></div>'
+      + '<div class="as-body"><div class="as-left"><div class="as-band"><div class="as-bh">Feed — o que aconteceu e o que espera você, em todos os assuntos <span class="c">' + F.length + '</span></div>'
+      + (F.length ? '<div style="display:flex;flex-direction:column;gap:8px;">' + F.slice(0, 40).map(x => '<div class="as-d' + (x.hot ? ' hot' : '') + '" style="flex-direction:row;align-items:flex-start;gap:10px;"><div style="font-size:20px;line-height:1.2;">' + x.ic + '</div><div style="flex:1;min-width:0;"><b>' + esc(x.t) + '</b><p style="margin:2px 0 0;">' + esc(x.p) + '</p><small style="color:var(--mut);font-size:10.5px;">' + (x.k ? '<a href="#" style="color:var(--pet);" onclick="event.preventDefault();ASSUNTOS.trocar(\'' + x.k + '\')">' + esc(x.a) + '</a>' : esc(x.a)) + ' · ' + haQuanto(x.em) + '</small></div><button class="as-bt' + (x.hot ? ' p' : '') + '" style="flex-shrink:0;" onclick="' + x.f + '">' + x.b + '</button></div>').join('') + '</div>'
+        : '<div class="as-vazio">O feed está vazio. Peça algo ao ATLAS na barra de baixo ou entre em um assunto pelas abas — tudo o que for criado, testado, publicado ou proposto pela IA aparece aqui.</div>') + '</div></div>'
+      + '<div class="as-right"><div class="as-sec">Assuntos</div><div class="as-d">' + TABS.filter(k => S.cat.assuntos[k]).map(k => { const n = S.itens.filter(i => i.assunto === k).length; return '<div class="as-av" onclick="ASSUNTOS.trocar(\'' + k + '\')">' + (ICO[k] || '📁') + ' <span><b>' + esc(nomeA(k)) + '</b><small>' + (n ? n + ' item(ns) do ATLAS' : 'abrir telas e pedidos do assunto') + '</small></span></div>'; }).join('') + '</div></div></div>'
+      + '<div class="as-comp"><div class="as-ac" id="asAc"></div><div class="as-sug">' + ['Resumir a semana da empresa', 'O que exige decisão hoje?', 'Criar relatório avulso', 'Criar agente avulso'].map(t => '<span onclick="ASSUNTOS.sugerirFeed(this.textContent.slice(2))">✨ ' + t + '</span>').join('') + '</div>'
+      + '<div class="as-bar"><span class="as-ctx">✨ Salva em <select class="as-tipo" style="margin-left:4px;" onchange="ASSUNTOS.salvarEm(this.value)">' + Object.keys(S.cat.assuntos).map(k => '<option value="' + k + '"' + (k === S.salvarEm ? ' selected' : '') + '>' + esc(nomeA(k)) + '</option>').join('') + '</select></span><select id="asTipo" class="as-tipo">' + Object.entries(S.cat.tipos).map(([k, v]) => '<option value="' + k + '"' + (k === S.tipo ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>'
+      + '<input id="asIn" placeholder="Peça ao ATLAS: uma análise, um relatório, um agente ou uma tela…" autocomplete="off" onkeydown="if(event.key===\'Enter\'){event.preventDefault();ASSUNTOS.enviar()}"/><kbd>⌘K</kbd><button class="as-send" onclick="ASSUNTOS.enviar()">' + (S.ocupado ? 'Criando…' : 'Enviar') + '</button></div></div>';
+  }
+  function sugerirFeed(t) { const m = { 'Resumir a semana da empresa': ['analise', 'Resuma a semana da Atlantyx: vendas, financeiro, projetos e marketing, com o que exige decisão'], 'O que exige decisão hoje?': ['analise', 'Liste o que exige decisão minha hoje na Atlantyx, por ordem de urgência, com a recomendação para cada item'], 'Criar relatório avulso': ['relatorio', 'Relatório de '], 'Criar agente avulso': ['agente', 'Agente que '] }[t.trim()]; if (!m) return; S.tipo = m[0]; render(); const inp = $('asIn'); if (inp) { inp.value = m[1]; inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } }
   function render() {
     const box = $('asApp'); if (!box) return;
+    if (!S.assunto) return renderFeed(box);
     const outros = Object.keys(S.cat.assuntos).filter(k => !TABS.includes(k));   // (assuntos criados depois e ainda sem aba)
     const O = opcoes(), grupos = ['Ver', 'Criar', 'Gerar', 'Conectar'].map(g => [g, O.filter(o => o.g === g)]).filter(x => x[1].length);
     const meus = S.itens.filter(i => i.meu && i.estado !== 'publicado'), aprov = S.itens.filter(i => i.aprovacao === 'pedida' && i.pode_aprovar && i.estado !== 'publicado');
     const pub = S.itens.filter(i => i.estado === 'publicado'), at = S.atividade || {};
     const prec = []; aprov.forEach(i => prec.push([i, 'Pedido de aprovação: ' + i.titulo, 'Quem pediu: ' + esc(i.criado_por) + '. Revise e publique ou devolva.', 'Revisar']));
     meus.filter(i => i.estado === 'rascunho' && !aprov.includes(i)).slice(0, 3).forEach(i => prec.push([i, 'Rascunho seu: ' + i.titulo, 'Só você vê. Teste e publique quando estiver bom.', 'Abrir']));
-    box.innerHTML = '<div class="as-tabs">' + TABS.filter(k => S.cat.assuntos[k]).map(k => '<button class="as-tab' + (k === S.assunto ? ' on' : '') + '" onclick="ASSUNTOS.trocar(\'' + k + '\')">' + (ICO[k] || '📁') + ' ' + esc(nomeA(k)) + '</button>').join('')
+    box.innerHTML = '<div class="as-tabs"><button class="as-tab" onclick="ASSUNTOS.trocar(\'\')">🏠 Início</button>' + TABS.filter(k => S.cat.assuntos[k]).map(k => '<button class="as-tab' + (k === S.assunto ? ' on' : '') + '" onclick="ASSUNTOS.trocar(\'' + k + '\')">' + (ICO[k] || '📁') + ' ' + esc(nomeA(k)) + '</button>').join('')
       + '<select class="as-more" onchange="if(this.value)ASSUNTOS.trocar(this.value)"><option value="">Mais assuntos ▾</option>' + outros.map(k => '<option value="' + k + '"' + (k === S.assunto ? ' selected' : '') + '>' + esc(nomeA(k)) + '</option>').join('') + '</select></div>'
       + '<div class="as-hero"><div class="as-orb"></div><div><h1>' + esc(nomeA(S.assunto)) + ': <b>' + (pub.length ? pub.length + ' publicado(s)' : S.itens.length ? S.itens.length + ' item(ns) ainda não publicado(s)' : 'nada criado ainda') + '</b>' + (S.aguardando ? ' e <mark>' + S.aguardando + ' aguardando sua aprovação</mark>' : '') + '.</h1>'
       + '<div class="as-kp"><div><small>Publicados</small><b>' + pub.length + '</b></div><div><small>Em teste</small><b>' + S.itens.filter(i => i.estado === 'teste').length + '</b></div><div><small>Rascunhos</small><b>' + S.itens.filter(i => i.estado === 'rascunho').length + '</b></div><div><small>Criados hoje</small><b>' + (at.hoje || 0) + '</b></div></div></div></div>'
@@ -115,7 +147,7 @@
   async function enviar() {
     const inp = $('asIn'); const p = (inp?.value || '').trim(); if (!p || S.ocupado) return; S.tipo = $('asTipo')?.value || S.tipo;
     S.ocupado = true; render();
-    try { const d = await api('atlas_iniciar', { assunto: S.assunto, tipo: S.tipo, pedido: p }); S.ocupado = false; await carregar(); await ver(d.item.id, p); }
+    try { const d = await api('atlas_iniciar', { assunto: S.assunto || S.salvarEm, tipo: S.tipo, pedido: p }); S.ocupado = false; await carregar(); await ver(d.item.id, p); }
     catch (e) { S.ocupado = false; nota(e.message, 'error'); render(); const i2 = $('asIn'); if (i2) i2.value = p; }
   }
   function md(t) { // markdown mínimo e seguro: escapa tudo antes (títulos, negrito, listas, tabelas)
@@ -240,5 +272,5 @@
   function fechar() { $('asModal')?.remove(); }
   async function mudar(id, para) { W.id = id; return acao(para); }
   document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && $('page-s0assuntos')?.classList.contains('active')) { e.preventDefault(); $('asIn')?.focus(); } });
-  window.ASSUNTOS = { agenteMarketing, abrir, trocar, exec, ver, mudar, sugerir, avulso, digitando, tecla, enviar, enviarMsg, agendaSalvar, agendaAtiva, agendaAuto, agendaAds, agendaFreq, msgRapida, teclaMsg, chip, aba, fechar, descartar, versao, restaurar };
+  window.ASSUNTOS = { sugerirFeed, salvarEm: v => { S.salvarEm = v; }, agenteMarketing, abrir, trocar, exec, ver, mudar, sugerir, avulso, digitando, tecla, enviar, enviarMsg, agendaSalvar, agendaAtiva, agendaAuto, agendaAds, agendaFreq, msgRapida, teclaMsg, chip, aba, fechar, descartar, versao, restaurar };
 })();

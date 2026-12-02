@@ -2867,7 +2867,7 @@ html[data-theme="light"]{--fv2-s1:#2a78d6;--fv2-s1b:#9ec5f4;--fv2-s2:#eb6834;--f
 .as-d{padding:12px 15px;display:flex;flex-direction:column;gap:6px;font-size:12.5px}.as-d.hot{border:1.5px solid #F0A8A1;background:linear-gradient(180deg,#FFF4F2,#fff)}.as-d p{font-size:11.5px;color:var(--mut);margin:0;line-height:1.45}
 .as-bt{border:1px solid var(--line);background:#fff;border-radius:20px;padding:8px 15px;font:700 11.5px Montserrat,sans-serif;cursor:pointer;color:var(--ink);align-self:flex-start}.as-bt.p{background:var(--ink);color:#fff;border-color:var(--ink)}
 .as-av{display:flex;gap:10px;align-items:center;padding:7px 4px;border-radius:12px;cursor:pointer;font-size:12.5px}.as-av:hover{background:#EEF8FA}.as-nota{color:var(--mut);font-size:10.8px;padding:4px}
-.as-comp{position:sticky;bottom:0;margin:auto 28px 0;padding:14px 0 14px;z-index:5;background:linear-gradient(180deg,rgba(241,247,248,0),#F1F7F8 28%)}
+.as-comp{position:sticky;bottom:0;margin:auto 28px 0;padding:14px 0 78px;z-index:5;background:linear-gradient(180deg,rgba(241,247,248,0),#F1F7F8 28%)}
 @media(max-width:900px){.as-tabs,.as-hero,.as-body{padding-left:14px;padding-right:14px}.as-comp{margin-left:14px;margin-right:14px}.as-hero h1{font-size:23px}.as-kp{gap:20px;flex-wrap:wrap}.as-orb{width:54px;height:54px}}
 @media(max-width:600px){.as-hero{flex-direction:column;align-items:flex-start;gap:10px}.as-ctx,.as-bar kbd{display:none}.as-bar{padding:8px 8px 8px 12px;gap:8px}.as-bar input{font-size:14px}.as-send{padding:10px 14px}.as-comp .as-sug{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.as-comp .as-sug span{white-space:nowrap;flex:none}.as-more{margin-left:0}}
 .as-sug{display:flex;gap:8px;margin:0 0 10px 6px;flex-wrap:wrap}.as-sug span{font-size:12px;font-weight:600;background:rgba(255,255,255,.95);border:1px solid #D5E5E9;color:var(--pet);padding:7px 14px;border-radius:20px;cursor:pointer}
@@ -37780,7 +37780,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.690] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.691] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -37796,7 +37796,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.690';
+window.__ATX_BUILD_ID__ = 'ATX-v3.691';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 // v3.690: vale também depois do login (quando o perfil é aplicado) — só enquanto o usuário ainda não navegou por conta própria
 window._abrirCasa = () => { try { if (window._casaFeita || !/^#?$/.test(location.hash) || !document.getElementById('page-dash')?.classList.contains('active')) return; if (typeof _navHist !== 'undefined' && _navHist.length) return; const d = window._telaCasa ? window._telaCasa() : 's0assuntos'; if (d !== 'dash') { nav(d, document.querySelector('.sbi[onclick*="\'' + d + '\'"]')); if (document.getElementById('page-' + d)?.classList.contains('active')) { window._casaFeita = true; try { _navHist.length = 0; } catch (_) {} } } } catch (_) {} };
