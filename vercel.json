@@ -65,6 +65,10 @@
       "destination": "/public/index.html"
     }
   ],
+  "redirects": [
+    { "source": "/q/:rede/:campanha", "destination": "/captura.html?utm_source=:rede&utm_medium=qrcode&utm_campaign=:campanha", "permanent": false },
+    { "source": "/q/:rede", "destination": "/captura.html?utm_source=:rede&utm_medium=qrcode", "permanent": false }
+  ],
   "functions": {
     "api/db.js": {
       "maxDuration": 120

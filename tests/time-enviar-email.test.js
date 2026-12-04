@@ -20,15 +20,15 @@ test('barra pendente, sem e-mail, excluído e limite diário', async () => {
 test('e-mail nunca sai com oferta de WhatsApp e sempre tem o convite de 15 minutos', () => {
   const sujo = 'Maria, tudo bem?\n\nSou Ademir, da Atlantyx.\n\nEmpresas de logística têm lidado com um problema parecido. Monto um mapa curto com o caminho entre os dois e te mando no WhatsApp, sem reunião.\n\nAtenciosamente\n\nAdemir Souza';
   const limpo = TV.limparEmail(sujo, 'quartas e quintas, entre 10h30 e 12h');
-  assert.ok(!/whats/i.test(limpo)); assert.ok(/15 minutos/.test(limpo)); assert.ok(/quarta ou na quinta/.test(limpo)); assert.ok(/Atenciosamente\n\nAdemir Souza$/.test(limpo));
+  assert.ok(!/whats/i.test(limpo)); assert.ok(/15 minutos/.test(limpo)); assert.ok(/quarta ou quinta-feira/.test(limpo)); assert.ok(/Atenciosamente\n\nAdemir Souza$/.test(limpo));
   const ok = 'João, tudo bem?\n\nSe fizer sentido, são 15 minutos, sem compromisso.\n\nAtenciosamente';
-  const r2 = TV.limparEmail(ok, 'quartas e quintas, entre 10h30 e 12h'); assert.ok(/quarta ou na quinta, entre 10h30 e 12h\?/.test(r2)); assert.ok(/Atenciosamente$/.test(r2));
+  const r2 = TV.limparEmail(ok, 'quartas e quintas, entre 10h30 e 12h'); assert.ok(/quarta ou quinta-feira, entre 10h30 e 12h\?/.test(r2)); assert.ok(/Atenciosamente$/.test(r2));
   const completo = ok.replace('sem compromisso.', 'sem compromisso. Fica melhor para você na quarta ou na quinta, entre 10h30 e 12h?'); assert.equal(TV.limparEmail(completo, 'x'), completo);
 });
 test('rascunho antigo com WhatsApp e caso de cliente é consertado na fila', async () => {
   const corpo = 'Maria, tudo bem?\n\nSou Ademir, da Atlantyx.\n\nEmpresas de logística têm lidado com dado atrasado.\n\nUm cliente do setor resolveu isso sem trocar de sistema. Posso te mandar um mapa de como eles fizeram no WhatsApp — sem reunião, sem custo.\n\nAtenciosamente\n\nAdemir Souza';
   const kv = mk([item({ estado: 'aprovado', corpo })]); const n = await TV.sanearEmails(kv); assert.equal(n, 1);
-  const it = (await kv.get(TV.K_FILA))[0]; assert.ok(!/whats|cliente do setor|sem reuni/i.test(it.corpo)); assert.ok(/15 minutos/.test(it.corpo) && /quarta ou na quinta/.test(it.corpo)); assert.equal(it.estado, 'pendente');
+  const it = (await kv.get(TV.K_FILA))[0]; assert.ok(!/whats|cliente do setor|sem reuni/i.test(it.corpo)); assert.ok(/15 minutos/.test(it.corpo) && /quarta ou quinta-feira/.test(it.corpo)); assert.equal(it.estado, 'pendente');
   assert.equal(await TV.sanearEmails(kv), 0);
 });
 test('caixa de vendas: só envia pela contato@ quando há credencial dela', async () => {

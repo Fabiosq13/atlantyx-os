@@ -676,10 +676,12 @@ Devolva JSON: {"fala":"texto da fala com quebras de linha entre as frases","lege
   const of_t = String(j.oferta_titulo || OF.titulo || 'Mapa de Oportunidades com IA, grátis').substring(0, 60), of_s = String(j.oferta_sub || OF.sub || 'no seu WhatsApp em 1 dia útil').substring(0, 70);
   const cam = 'video-' + new Date().toISOString().slice(0, 10);
   return { fala: String(j.fala || ''), legenda: String(j.legenda || ''), gancho_tela: String(j.gancho_tela || '').substring(0, 70), oferta_titulo: of_t, oferta_sub: of_s,
-    url_qr: lpUrl({ titulo: OF.titulo || of_t, sub: OF.sub || of_s, rede: 'video', campanha: cam }), link_comentario: lpUrl({ titulo: OF.titulo || of_t, sub: OF.sub || of_s, rede: 'linkedin', campanha: cam }) };
+    url_qr: lpUrl({ rede: 'video', campanha: cam, curto: true }), link_comentario: lpUrl({ titulo: OF.titulo || of_t, sub: OF.sub || of_s, rede: 'linkedin', campanha: cam }) };
 }
-function lpUrl({ titulo = '', sub = '', rede = 'qr', campanha = '' } = {}) {
+function lpUrl({ titulo = '', sub = '', rede = 'qr', campanha = '', curto = false } = {}) {
   const base = (process.env.MEDIA_PUBLIC_BASE || 'https://atlantyx-os.vercel.app').replace(/\/$/, '');
+  // v3.700: QR code usa o link CURTO (/q/rede/campanha → redireciona para a página de captura). O link longo, com título e subtítulo na URL, gerava um QR denso demais para a câmera do celular ler dentro da arte.
+  if (curto) return base + '/q/' + (String(rede || 'qr').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12) || 'qr') + '/' + (String(campanha || ('org-' + new Date().toISOString().slice(0, 10))).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'org');
   const q = new URLSearchParams(); if (titulo) q.set('t', titulo); if (sub) q.set('s', sub);
   q.set('utm_source', String(rede || 'qr').toLowerCase()); q.set('utm_medium', 'qrcode'); q.set('utm_campaign', String(campanha || ('org-' + new Date().toISOString().slice(0, 10))).substring(0, 40));
   return base + '/captura.html?' + q.toString();
@@ -705,7 +707,7 @@ Devolva JSON: {"layout":"…", …campos do layout…, "tag":"tema em 2 a 3 pala
   if (!d || !d.layout) d = { layout: 'pergunta', titulo: '**' + String(titulo || String(texto).split(/\n|[.!?]\s/)[0] || 'Sua empresa decide com o número certo?').replace(/\*/g, '').substring(0, 80) + '**', tag: 'Dados e decisão' };
   if (!d.oferta_titulo) d.oferta_titulo = OF.titulo ? '**' + OF.titulo + '**' : '**Mapa de Oportunidades com IA**, grátis';
   if (!d.oferta_sub) d.oferta_sub = OF.sub || 'no seu WhatsApp em 1 dia útil, sem reunião';
-  const url_qr = lpUrl({ titulo: String(OF.titulo || d.oferta_titulo).replace(/\*/g, ''), sub: String(OF.sub || d.oferta_sub).replace(/\*/g, ''), rede, campanha });
+  const url_qr = lpUrl({ rede, campanha, curto: true });
   const r = await fetch(base + '/api/media', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'arte_organica', payload: { dados: d, url_qr, variacao: variacao == null ? Math.floor(Math.random() * 1000) : variacao, origem: 'arte-organica' } }) });
   const m = await r.json().catch(() => ({})); if (!r.ok || !m.success || !m.url) throw new Error(m.error || 'arte não montada (HTTP ' + r.status + ')');
   try { await _kvMc(_KV_ARTE_ULT, [d.layout, ...ult].slice(0, 3)); } catch (_) {}
@@ -2321,7 +2323,7 @@ async function handler(req, res) {
     patrocinado_copy:       () => patrocinadoCopy(payload),
     arte_post: () => arteOrganica(payload), // v3.483 · v3.486: composições variadas + QR
     video_roteiro: () => videoRoteiro(payload), // v3.486: post em vídeo (1ª pessoa)
-    oferta_obter: () => ofertaAtual(), oferta_salvar: () => ofertaSalvar(payload), lp_url: async () => { const o = await ofertaAtual(); return { url: lpUrl({ titulo: payload.titulo || o.titulo, sub: payload.sub || o.sub, rede: payload.rede, campanha: payload.campanha }), oferta: o }; }, // v3.486
+    oferta_obter: () => ofertaAtual(), oferta_salvar: () => ofertaSalvar(payload), lp_url: async () => { const o = await ofertaAtual(); return { url: lpUrl({ titulo: payload.titulo || o.titulo, sub: payload.sub || o.sub, rede: payload.rede, campanha: payload.campanha, curto: !payload.titulo && !payload.sub }), oferta: o }; }, // v3.486
     linkedin_pessoal_obter: () => liPessoalObter(), linkedin_pessoal_salvar: () => liPessoalSalvar(payload), // v3.483
     patrocinado_criar:      () => patrocinadoCriar(payload, req),
     geo_local_resolver:     () => geoLocalResolver(payload), // v3.316: confere o local da campanha geolocalizada (não cria nada)

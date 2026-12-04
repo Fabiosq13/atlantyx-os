@@ -106,7 +106,9 @@ async function handler(req, res) {
       const u = req.body.utm || {};
       await sql`INSERT INTO captura_visitas (origem, meio, campanha, conteudo, pagina) VALUES (${String(u.source || 'direto').substring(0, 60)}, ${String(u.medium || '').substring(0, 60)}, ${String(u.campaign || '').substring(0, 120)}, ${String(u.content || '').substring(0, 120)}, ${String(req.body.page || '').substring(0, 300)})`;
     } catch (e) { console.warn('[captura] visita:', e.message); }
-    return res.status(200).json({ success: true, whatsapp: await _whatsComercialOuCartao(), pixel: String(process.env.META_PIXEL_ID || '').replace(/\D/g, '') || null }); // v3.190: Pixel do Meta (opcional)
+    // v3.700: link curto do QR code (/q/rede/campanha) não leva o título na URL — a página pega a oferta atual da campanha aqui
+    let oferta = null; try { const { neon } = await import('@neondatabase/serverless'); const sq = neon(process.env.DATABASE_URL); let v = (await sq`SELECT value FROM kv_store WHERE key = 'mkt:oferta_campanha' LIMIT 1`)[0]?.value; if (typeof v === 'string') v = JSON.parse(v); if (v && (v.titulo || v.sub)) oferta = { titulo: String(v.titulo || '').slice(0, 160), sub: String(v.sub || '').slice(0, 200) }; } catch (_) {}
+    return res.status(200).json({ success: true, oferta, whatsapp: await _whatsComercialOuCartao(), pixel: String(process.env.META_PIXEL_ID || '').replace(/\D/g, '') || null }); // v3.190: Pixel do Meta (opcional)
   }
 
   try {

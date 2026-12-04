@@ -7,5 +7,5 @@ for (const arq of ['api/vendas.js', 'api/estrategia.js', 'api/financeiro.js']) t
 });
 test('e-mail padrão segue o modelo e propõe dia e horário', async () => { const TV = await import('../lib/time-vendas.js');
   const r = TV.emailPadrao({ card: { nome: 'Maria Silva', setor: 'Saneamento' }, vendedor: 'Ademir Souza', vendedor_email: 'v@exemplo.com.br' }, { janela_reuniao: 'quartas e quintas, entre 10h30 e 12h' });
-  assert.ok(/^Maria, tudo bem\?/.test(r.corpo)); assert.ok(/Empresas de saneamento/.test(r.corpo)); assert.ok(/15 minutos/.test(r.corpo) && /quarta ou na quinta/.test(r.corpo)); assert.ok(/www\.atlantyx\.io$/.test(r.corpo)); assert.ok(!/whats/i.test(r.corpo));
+  assert.ok(/^Prezado\(a\) Maria,/.test(r.corpo)); assert.ok(/Empresas de saneamento/.test(r.corpo)); assert.ok(/15 minutos/.test(r.corpo) && /quarta ou quinta-feira/.test(r.corpo)); assert.ok(/www\.atlantyx\.io$/.test(r.corpo)); assert.ok(!/whats/i.test(r.corpo));
 });

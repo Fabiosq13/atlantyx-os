@@ -302,7 +302,8 @@ document.head.appendChild(o)}initApollo();</script>
   // v3.190: Pixel do Meta (se configurado no servidor) — PageView e Lead, para o anúncio otimizar por cadastro real
   function _pixel(id) { if (!id || window.fbq) return; !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js'); fbq('init', id); fbq('track', 'PageView'); }
   fetch('/api/lead-capture', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ evento: 'visita', utm, page: location.pathname + location.search }) })
-    .then(r => r.json()).then(d => { whatsComercial = d && d.whatsapp; agendaServidor = d && d.agenda; try { _pixel(d && d.pixel); } catch (_) {} }).catch(() => {});
+    .then(r => r.json()).then(d => { whatsComercial = d && d.whatsapp; agendaServidor = d && d.agenda; try { _pixel(d && d.pixel); } catch (_) {}
+      try { const o = d && d.oferta; if (o && !q.get('t') && !q.get('s')) { if (o.titulo) document.getElementById('titulo').textContent = o.titulo; if (o.sub) { document.getElementById('sub').textContent = o.sub; const sc = document.querySelector('.sub-curta'); if (sc) sc.textContent = o.sub; } } } catch (_) {} /* link curto do QR: oferta atual */ }).catch(() => {});
 
   async function enviar() {
     const g = id => document.getElementById(id).value.trim();

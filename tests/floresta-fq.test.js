@@ -218,3 +218,14 @@ test('mover em lote: todos os marcados vão (não só o primeiro); nada é recus
   const D = await F.carregar({ forcar: true }); assert.deepEqual(['c:1', 'c:2', 'c:3'].map(id => D.cards.find(x => x.id === id).etapa), ['engajado', 'engajado', 'engajado']);
   const l = await F.moverLote({ card_ids: ['c:1', 'c:2', 'c:4'], para: 'ligacao' }, 'fabio'); assert.equal(l.ok, 3); assert.equal(l.resultados.find(x => x.card_id === 'c:4').ok, true);
 });
+
+test('v3.700: e-mail da decisão sai pela caixa de vendas em nome do Fabio, só com e-mail e texto válidos', async () => {
+  const { criarFloresta } = await import('../lib/floresta.js'); const enviados = []; const mem = {};
+  const getSql = async () => async (s, ...v) => { const q = s.join('?'); if (/SELECT value FROM kv_store/.test(q)) return mem[v[0]] !== undefined ? [{ value: mem[v[0]] }] : []; if (/INSERT INTO kv_store/.test(q)) { mem[v[0]] = JSON.parse(v[1]); return []; } return []; };
+  const F = criarFloresta({ hs: async () => ({ results: [] }), getSql, claude: async () => '{}', enviarLead: async m => { enviados.push(m); return { ok: true, de: 'caixa@exemplo.com.br' }; } });
+  mem['vendas:floresta:fila'] = [{ id: 'd1', card_id: 'c:1', nome: 'Maria Teste', email: 'maria@exemplo.com', assunto: 'Retomada', mensagem: 'Prezada Maria,\n\nTexto de teste com tamanho suficiente.\n\nAtenciosamente,' }, { id: 'd2', card_id: 'c:2', nome: 'Sem Email', mensagem: 'x'.repeat(40), assunto: 'a' }];
+  const r = await F.filaEmailEnviar({ id: 'd1' }, 'fabio');
+  assert.equal(enviados.length, 1); assert.equal(enviados[0].para, 'maria@exemplo.com'); assert.equal(enviados[0].remetente, 'Fabio Quintanilha'); assert.equal(r.de, 'caixa@exemplo.com.br');
+  await assert.rejects(() => F.filaEmailEnviar({ id: 'd1' }), /poucos minutos/);
+  await assert.rejects(() => F.filaEmailEnviar({ id: 'd2' }), /e-mail válido/);
+});
