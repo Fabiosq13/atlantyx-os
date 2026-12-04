@@ -9531,6 +9531,9 @@ async function salvarKanbanNoBanco() {
         _kanbanCarregado = true;
       } catch (_) { /* se o merge falhar, ainda salva — melhor que perder a peça nova */ }
     }
+    // v3.712: cards que o agente de marketing criou no banco depois que esta tela abriu não podem ser apagados por um salvamento daqui
+    try { const rA = await fetch('/api/db', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'get', key: 'atx:kanban:pecas' }) }), dA = await rA.json();
+      if (Array.isArray(dA.value)) { const tem = new Set(kanbanPecas.map(p => p.id)), desde = window._kbCarregadoEm || 0, novosAg = dA.value.filter(p => p && /^peca_auto_ag_/.test(String(p.id)) && !tem.has(p.id) && (Date.parse(p.atualizado_em || p.criado_em || 0) || 0) > desde); if (novosAg.length) { kanbanPecas = kanbanPecas.concat(novosAg); try { renderKanban(); } catch (_) {} } } } catch (_) {}
     await fetch('/api/db', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'set', key: 'atx:kanban:pecas', value: kanbanPecas.filter(p => !_ehPecaQA(p)) })
@@ -9541,13 +9544,15 @@ async function salvarKanbanNoBanco() {
 
 async function carregarKanbanDoBanco() {
   let doBanco = null;
+  // v3.712: antes de ler, traz para o Kanban os posts que o agente de marketing gerou (fila da autocampanha)
+  try { const ct = new AbortController(), tm = setTimeout(() => ct.abort(), 9000); await fetch('/api/metricool', { method: 'POST', signal: ct.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'kanban_sincronizar_fila', payload: {} }) }).catch(() => {}); clearTimeout(tm); } catch (_) {}
   try {
     const r = await fetch('/api/db', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'get', key: 'atx:kanban:pecas' })
     });
     const d = await r.json();
-    if (Array.isArray(d.value)) doBanco = d.value;
+    if (Array.isArray(d.value)) { doBanco = d.value; window._kbCarregadoEm = Date.now() - 5000; }
   } catch (e) { addLog('warn', '[Kanban] load banco: ' + e.message); }
 
   // v1.5.8: fallback localStorage SEMPRE que o banco não trouxe nada útil
@@ -38035,7 +38040,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.711] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.712] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -38051,7 +38056,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.711';
+window.__ATX_BUILD_ID__ = 'ATX-v3.712';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 // v3.690: vale também depois do login (quando o perfil é aplicado) — só enquanto o usuário ainda não navegou por conta própria
 window._abrirCasa = () => { try { if (window._casaFeita || !/^#?$/.test(location.hash) || !document.getElementById('page-dash')?.classList.contains('active')) return; if (typeof _navHist !== 'undefined' && _navHist.length) return; const d = window._telaCasa ? window._telaCasa() : 's0assuntos'; if (d !== 'dash') { nav(d, document.querySelector('.sbi[onclick*="\'' + d + '\'"]')); if (document.getElementById('page-' + d)?.classList.contains('active')) { window._casaFeita = true; try { _navHist.length = 0; } catch (_) {} } } } catch (_) {} };

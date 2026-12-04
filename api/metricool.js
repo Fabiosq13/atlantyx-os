@@ -1751,6 +1751,7 @@ async function filaProcessar({ lote } = {}) {
     if (it.etapa === 'agendar') {
       const a = await autoCampanhaAgendarUm({ post: { texto: it.texto, data: it.data, hora: it.hora, comentario: it.comentario, imagem_url: it.imagem_url }, blog_id: it.blog_id, redes: it.redes });
       await sql`UPDATE autocampanha_fila SET metricool_id = ${a.metricool_id || null}, etapa = 'fim', status = 'pronto', erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`;
+      try { await kanbanSincronizarFila({ dias: 7 }); } catch (_) {}   // v3.712: o post agendado aparece no Kanban na hora
       return { id: it.id, etapa: 'agendar', ok: true };
     }
     await sql`UPDATE autocampanha_fila SET status = 'pronto', atualizado_em = NOW() WHERE id = ${it.id}`;
@@ -2359,6 +2360,7 @@ async function handler(req, res) {
     autocampanha_agendar_um:() => autoCampanhaAgendarUm(payload),
     fila_enfileirar:        () => filaEnfileirar(payload),
     fila_status:            () => filaStatus(payload),
+    kanban_sincronizar_fila: () => kanbanSincronizarFila(payload),   // v3.712: posts do agente → cards no Kanban
     // v3.52: posts que a FILA do servidor já agendou no Metricool — para entrarem no calendário e no desempenho
     fila_agendados:         async () => { const sql = await _filaTabela(); const desde = new Date(Date.now() - 90 * 864e5).toISOString().substring(0, 10);
       const rows = await sql`SELECT id, lote, data, hora, tipo, redes, texto, link, imagem_url, metricool_id FROM autocampanha_fila WHERE metricool_id IS NOT NULL AND data >= ${desde} ORDER BY data, hora LIMIT 500`;
@@ -2844,7 +2846,8 @@ async function campanhaCompleta({ forcar = false, onPasso = () => {}, ativarAnun
         passo(true, `Campanha das ${s.hora} "${c.nome}": ${camp ? 'cadastrada e ' : ''}na fila para publicar (texto, imagem e agendamento no Metricool em segundo plano)`); } catch (e) { passo(false, `Campanha das ${s.hora} "${c.nome}" NÃO foi para a fila: ${String(e.message).slice(0, 120)}`); }
     }
     if (R.pbReg?.length) { try { await (await import('../lib/playbook.js')).registrarCampanhas({ get: k => _kvMc(k), set: (k, v) => _kvMc(k, v) }, R.pbReg); } catch (_) {} }
-    if (R.itens.length) { const atual = await _kvMc('mkt:camp_hoje').catch(() => null); await _kvMc('mkt:camp_hoje', { data: hojeSP, itens: [...(atual?.data === hojeSP ? atual.itens || [] : []), ...R.itens] }).catch(() => {}); }
+    if (R.itens.length) { try { const m = (await _kvMc('mkt:lote_campanha').catch(() => null)) || {}; R.itens.forEach(i => { if (i.lote && i.campanha_id) m[i.lote] = i.campanha_id; }); const ks = Object.keys(m).slice(-300), n = {}; ks.forEach(k => { n[k] = m[k]; }); await _kvMc('mkt:lote_campanha', n); } catch (_) {} /* v3.712: liga o post ao card da campanha no Kanban */
+      const atual = await _kvMc('mkt:camp_hoje').catch(() => null); await _kvMc('mkt:camp_hoje', { data: hojeSP, itens: [...(atual?.data === hojeSP ? atual.itens || [] : []), ...R.itens] }).catch(() => {}); }
     // 8) anúncio pago do dia (dentro do teto; nasce PAUSADO)
     const jaTem = pagos.some(r => (r.estado_meta || r.estado) !== 'DELETED' && !r.encerrada && String(r.fim || '') >= hojeSP);
     if (est.anuncios?.novo?.criar && !jaTem) {
@@ -2871,8 +2874,25 @@ async function campanhaCompleta({ forcar = false, onPasso = () => {}, ativarAnun
     R.erro = String(e.message || e).slice(0, 200); R.relatorio = '**O ciclo de hoje não rodou:** ' + R.erro; return R;
   }
 }
+// v3.712: os posts que o agente gera (fila da autocampanha) viram CARDS no Kanban de marketing — antes o Kanban não recebia nada do agente.
+// Roda quando a tela do Kanban abre, a cada hora (junto com a conferência de publicação) e ao fim do ciclo diário. Só acrescenta e avança status.
+async function kanbanSincronizarFila({ dias = 21 } = {}) {
+  const sql = await _filaTabela(), desde = _addDias(_hojeSP(), -Math.max(1, Math.min(60, Number(dias) || 21)));
+  const rows = await sql`SELECT id, lote, data, hora, tipo, redes, texto, imagem_url, metricool_id, status, erro, angulo, tema, criado_em FROM autocampanha_fila WHERE data >= ${desde} AND texto IS NOT NULL ORDER BY data, hora LIMIT 400`;
+  if (!rows.length) return { na_fila: 0, novos: 0, atualizados: 0 };
+  const KF = await import('../lib/kanban-fila.js'), mapa = (await _kvMc('mkt:lote_campanha').catch(() => null)) || {}, hoje = await _kvMc('mkt:camp_hoje').catch(() => null);
+  for (const i of hoje?.itens || []) if (i.lote && i.campanha_id) mapa[i.lote] = i.campanha_id;
+  const agoraSP = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).replace(' ', 'T');
+  const atual = await _kvMc('atx:kanban:pecas').catch(() => null), r = KF.sincronizar(Array.isArray(atual) ? atual : [], rows, { agoraSP, campanhaDoLote: mapa });
+  if (r.novos || r.atualizados) await _kvMc('atx:kanban:pecas', JSON.parse(JSON.stringify(r.pecas)));
+  return { na_fila: rows.length, novos: r.novos, atualizados: r.atualizados, total_kanban: r.pecas.length };
+}
 // A cada hora: confere cada campanha do dia (fila → Metricool) e INFORMA, uma vez, se publicou com sucesso ou deu erro.
 async function verificarPublicacoes() {
+  let kanban = null; try { kanban = await kanbanSincronizarFila(); } catch (e) { kanban = { erro: String(e.message).slice(0, 120) }; }
+  const r = await _verificarPublicacoes(); return { ...r, kanban };
+}
+async function _verificarPublicacoes() {
   const hojeSP = _hojeSP(), reg = await _kvMc('mkt:camp_hoje').catch(() => null); if (!reg || reg.data !== hojeSP || !(reg.itens || []).length) return { sem_campanhas_hoje: true };
   const TOKEN = process.env.METRICOOL_USER_TOKEN, USERID = process.env.METRICOOL_USER_ID, BLOGID = process.env.METRICOOL_BLOG_ID, sql = await _filaTabela(), agoraMin = _minutos(new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()));
   const novos = [];
