@@ -81,6 +81,23 @@ test('Frio qualificado ligado: entra só com nível + briefing por nível + tele
   assert.equal((await F.carregar({ forcar: true })).cards.find(x => x.id === 'c:1').etapa, 'frio');
 });
 
+test('v3.698: a rotina tenta até 3 vezes no dia e nunca passa do limite do dia', async () => {
+  const { F } = montar({ contatos: [{ id: '1', nome: 'A' }, { id: '2', nome: 'B' }, { id: '3', nome: 'C' }, { id: '4', nome: 'D' }] });
+  await ligar(F); await F.cfgSalvar({ liberacao_limite_dia: { whatsapp: 3 } });
+  await preparar(F, '1', 1); await preparar(F, '2', 1);
+  const dow = new Date().getDay(); if (dow === 0 || dow === 6) return;   // a rotina não roda no fim de semana
+  const r1 = await F.liberarDia({}); assert.equal(r1.liberados.length, 2); assert.equal(r1.tentativa, 1);
+  await preparar(F, '3', 1); await preparar(F, '4', 1);   // entraram na fila depois da 1ª tentativa
+  const r2 = await F.liberarDia({}); assert.equal(r2.liberados.length, 1, '2ª tentativa libera só o que falta para o limite (3)'); assert.equal(r2.liberados_hoje, 3);
+  const r3 = await F.liberarDia({}); assert.equal(r3.ja_rodou, true); assert.equal(r3.limite_atingido, true); assert.equal(r3.liberados.length, 0);
+});
+test('v3.698: sem nada na fila, a 4ª tentativa do dia não roda', async () => {
+  const { F } = montar({ contatos: [{ id: '1', nome: 'A' }] }); await ligar(F);
+  const dow = new Date().getDay(); if (dow === 0 || dow === 6) return;
+  for (const n of [1, 2, 3]) assert.equal((await F.liberarDia({})).tentativa, n);
+  assert.equal((await F.liberarDia({})).ja_rodou, true);
+});
+
 test('liberação diária: N1 → N2 → N3, mais antigo primeiro, respeita limite, exclusão e é idempotente no dia', async () => {
   const { F, patches } = montar({ contatos: [{ id: '1', nome: 'N3velho', criado: '2026-01-01T00:00:00Z' }, { id: '2', nome: 'N2' }, { id: '3', nome: 'N1' }, { id: '4', nome: 'Excl' }] });
   await ligar(F); await F.cfgSalvar({ liberacao_limite_dia: { whatsapp: 2 } });
