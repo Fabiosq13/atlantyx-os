@@ -310,7 +310,12 @@ export async function processarLeadGravado(leadId) {
   } else etapas.whatsapp = !podeB.ok ? 'pulado: ' + podeB.motivo : 'sem mensagem';
   try { if (mensagem && etapas.whatsapp === 'ok') { await agendarFollowUp(lead, dealId, mensagem); etapas.followup = 'ok'; } else etapas.followup = 'sem 1ª mensagem no WhatsApp'; }
   catch (e) { etapas.followup = 'falha: ' + e.message; }
-  try { const mp = await mapaP; etapas.mapa = lead.oferta === 'mapa_ia' ? (mp ? (mp.minimo ? 'ok (mapa mínimo por setor e porte; a pesquisa não achou oportunidades) — ' : 'ok — ') + (etapas.whatsapp === 'ok' ? 'enviado no WhatsApp' : 'rascunho no e-mail de alerta (enviar à mão)') : 'falhou — preparar à mão') : undefined; } catch (_) {}
+  // v3.701: o Mapa prometido vai TAMBÉM por e-mail ao lead (caixa de vendas), mesmo quando o WhatsApp falha ou é pulado
+  try { const mp = await mapaP; if (lead.oferta === 'mapa_ia') { const { mapaParaEmail, emailValido } = await import('../lib/mapa-email.js'); const em = mp?.texto ? mapaParaEmail(mp.texto, lead, mp.empresa) : null;
+      if (!em) etapas.mapa_email = 'sem mapa para enviar'; else if (!emailValido(lead.email)) etapas.mapa_email = 'pulado: lead sem e-mail válido';
+      else { const { enviarEmailLead } = await import('../lib/floresta-email.js'); await enviarEmailLead({ para: String(lead.email).trim(), assunto: em.assunto, corpo: em.corpo, remetente: 'Equipe' }); etapas.mapa_email = 'ok'; } } }
+  catch (e) { etapas.mapa_email = 'falha: ' + String(e.message || e).slice(0, 160); }
+  try { const mp = await mapaP; etapas.mapa = lead.oferta === 'mapa_ia' ? (mp ? (mp.minimo ? 'ok (mapa mínimo por setor e porte; a pesquisa não achou oportunidades) — ' : 'ok — ') + ([etapas.whatsapp === 'ok' ? 'enviado no WhatsApp' : '', etapas.mapa_email === 'ok' ? 'enviado por e-mail' : ''].filter(Boolean).join(' e ') || 'rascunho no e-mail de alerta (enviar à mão)') : 'falhou — preparar à mão') : undefined; } catch (_) {}
   try { await atualizarLeadLocal(leadId, { hubspot_contact: contactId, hubspot_deal: dealId, etapas }); } catch (_) {}
   return { lead_id: leadId, etapas, hubspot_contact: contactId, hubspot_deal: dealId };
 }
