@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/a/:k",
+      "destination": "/apresentacao.html"
+    },
+    {
       "source": "/bio",
       "destination": "/bio.html"
     },
@@ -66,6 +70,7 @@
     }
   ],
   "redirects": [
+    { "source": "/apresentacao/:k", "destination": "/a/:k", "permanent": false },
     { "source": "/q/:rede/:campanha", "destination": "/captura.html?utm_source=:rede&utm_medium=qrcode&utm_campaign=:campanha", "permanent": false },
     { "source": "/q/:rede", "destination": "/captura.html?utm_source=:rede&utm_medium=qrcode", "permanent": false }
   ],

@@ -18,3 +18,7 @@ test('v3.708: a imagem da assinatura padrão é um PNG válido', async () => {
   const { ASSINATURA_PNG_BASE64, ASSINATURA_LARGURA } = await import('../lib/assinatura-img.js'); const b = Buffer.from(ASSINATURA_PNG_BASE64, 'base64');
   assert.equal(b.subarray(1, 4).toString(), 'PNG'); assert.ok(b.length > 5000 && b.length < 80000); assert.equal(ASSINATURA_LARGURA, 520);
 });
+test('v3.710: com apresentação, o e-mail do Mapa leva o link dela', () => {
+  const r = mapaParaEmail('Olá Ana, aqui é da Atlantyx. Segue o seu *Mapa de Oportunidades com IA* para a Beta:\n\n*1. Painel*\nComo ajuda: x', { name: 'Ana' }, 'Beta', 'https://exemplo.app/a/abc123456789');
+  assert.match(r.corpo, /apresentação curta da Atlantyx para a Beta[^\n]*\nhttps:\/\/exemplo\.app\/a\/abc123456789/); assert.ok(/Atenciosamente,$/.test(r.corpo));
+});

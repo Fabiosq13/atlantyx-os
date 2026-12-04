@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Atlantyx — antes da nossa conversa</title>
+<meta property="og:title" content="Atlantyx — antes da nossa conversa">
+<meta property="og:description" content="Uma apresentação curta da Atlantyx, montada para a sua empresa.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root { --preto:#000; --tinta:#16191d; --cinza:#56606b; --linha:#e3e7ea; --fundo:#fff; --suave:#f4f7f8; --petroleo:#00708A; --verde:#00FCA8; --ciano:#00C2E4; --azul:#0066cc; --trilho:6px; }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; font-family:Montserrat,"Segoe UI",Arial,sans-serif; color:var(--tinta); background:var(--fundo); line-height:1.6; font-size:17px; -webkit-font-smoothing:antialiased; }
+  a { color:var(--petroleo); }
+  :focus-visible { outline:3px solid var(--ciano); outline-offset:3px; border-radius:4px; }
+  .topo { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:18px 24px; max-width:1040px; margin:0 auto; }
+  .topo img { height:26px; width:auto; display:block; }
+  .topo span { font-size:13px; color:var(--cinza); }
+  /* o trilho: a barra da assinatura da Atlantyx, que se enche conforme a leitura */
+  .trilho { position:fixed; left:0; top:0; bottom:0; width:var(--trilho); background:var(--linha); z-index:5; }
+  .trilho i { display:block; width:100%; height:0; background:linear-gradient(180deg,var(--verde),var(--ciano) 55%,var(--azul)); }
+  main { max-width:1040px; margin:0 auto; padding:0 24px 80px; }
+  section { padding:64px 0; border-top:1px solid var(--linha); }
+  section.capa { border-top:0; padding:56px 0 72px; }
+  h1 { font-size:clamp(38px,6.4vw,76px); line-height:1.02; letter-spacing:-.02em; font-weight:800; margin:0 0 22px; color:var(--preto); max-width:14ch; }
+  h2 { font-size:clamp(26px,3.4vw,38px); line-height:1.12; letter-spacing:-.01em; font-weight:700; margin:0 0 14px; color:var(--preto); max-width:22ch; }
+  h3 { font-size:19px; line-height:1.3; font-weight:700; margin:0 0 6px; color:var(--preto); }
+  p { margin:0 0 14px; max-width:64ch; }
+  .lead { font-size:clamp(18px,2vw,21px); color:var(--cinza); max-width:52ch; }
+  .tempo { display:inline-block; margin-top:8px; font-size:14px; font-weight:600; color:var(--petroleo); }
+  .video { margin-top:34px; max-width:760px; aspect-ratio:16/9; background:#000; border-radius:14px; overflow:hidden; }
+  .video video, .video iframe { width:100%; height:100%; border:0; display:block; }
+  /* oportunidades: são três e têm ordem de prioridade, por isso levam número */
+  .ops { margin-top:28px; display:grid; gap:14px; }
+  .op { border:1px solid var(--linha); border-radius:14px; background:var(--fundo); }
+  .op[open] { border-color:var(--tinta); }
+  .op summary { list-style:none; cursor:pointer; display:grid; grid-template-columns:54px 1fr 24px; gap:14px; align-items:center; padding:20px 22px; }
+  .op summary::-webkit-details-marker { display:none; }
+  .op .n { font-size:34px; font-weight:800; line-height:1; color:var(--petroleo); }
+  .op .t { font-size:20px; font-weight:700; line-height:1.25; color:var(--preto); }
+  .op .s { width:22px; height:22px; position:relative; }
+  .op .s::before, .op .s::after { content:""; position:absolute; left:3px; right:3px; top:10px; height:2px; background:var(--tinta); transition:transform .18s ease; }
+  .op .s::after { transform:rotate(90deg); } .op[open] .s::after { transform:rotate(0); }
+  .op .c { padding:0 22px 22px 90px; }
+  .op .c dt { font-size:13px; font-weight:700; color:var(--cinza); margin-top:10px; }
+  .op .c dd { margin:2px 0 0; max-width:60ch; }
+  .duas { display:grid; grid-template-columns:minmax(0,5fr) minmax(0,7fr); gap:48px; align-items:start; }
+  .lista { list-style:none; margin:0; padding:0; display:grid; gap:0; }
+  .lista li { padding:18px 0; border-top:1px solid var(--linha); display:grid; grid-template-columns:minmax(0,4fr) minmax(0,7fr); gap:20px; }
+  .lista li:first-child { border-top:0; padding-top:0; }
+  .lista b { font-weight:700; color:var(--preto); }
+  .lista span { color:var(--cinza); }
+  /* o caminho é uma sequência real: do dado bruto ao valor */
+  .caminho { list-style:none; margin:30px 0 0; padding:0; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:0; counter-reset:passo; }
+  .caminho li { counter-increment:passo; padding:22px 18px 4px 0; border-top:6px solid var(--linha); position:relative; }
+  .caminho li:nth-child(1) { border-color:#00FCA8; } .caminho li:nth-child(2) { border-color:#00E0C4; } .caminho li:nth-child(3) { border-color:#00C2E4; } .caminho li:nth-child(4) { border-color:#0094D8; } .caminho li:nth-child(5) { border-color:#0066cc; }
+  .caminho li::before { content:counter(passo); display:block; font-size:14px; font-weight:700; color:var(--cinza); margin-bottom:6px; }
+  .caminho p { font-size:15px; color:var(--cinza); margin:0; }
+  .tres { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; margin-top:30px; border:1px solid var(--linha); border-radius:14px; overflow:hidden; }
+  .tres > div { padding:26px 24px; border-left:1px solid var(--linha); background:var(--fundo); }
+  .tres > div:first-child { border-left:0; }
+  .tres p { font-size:15.5px; color:var(--cinza); margin:0; }
+  .escuro { background:var(--preto); color:#fff; border-top:0; margin:0 -24px; padding:64px 24px; border-radius:18px; }
+  .escuro h2, .escuro h3 { color:#fff; } .escuro p, .escuro .lista span { color:#c9d1d6; } .escuro .lista li { border-color:#2a2f34; } .escuro .lista b { color:#fff; }
+  .fim { background:var(--suave); margin:64px -24px 0; padding:64px 24px; border-radius:18px; border-top:0; }
+  .acoes { display:flex; flex-wrap:wrap; gap:12px; margin-top:24px; }
+  .bt { display:inline-flex; align-items:center; justify-content:center; padding:15px 24px; border-radius:999px; font:inherit; font-weight:700; font-size:16px; text-decoration:none; border:2px solid var(--preto); cursor:pointer; }
+  .bt.p { background:var(--preto); color:#fff; } .bt.s { background:transparent; color:var(--preto); }
+  .bt:hover { background:var(--petroleo); border-color:var(--petroleo); color:#fff; }
+  .quando { font-size:18px; font-weight:700; color:var(--preto); }
+  footer { max-width:1040px; margin:0 auto; padding:26px 24px 60px; font-size:13.5px; color:var(--cinza); display:flex; flex-wrap:wrap; gap:6px 24px; justify-content:space-between; }
+  .aviso { max-width:560px; margin:18vh auto; padding:0 24px; text-align:left; }
+  [hidden] { display:none !important; }
+  @media (max-width:820px) { body { font-size:16px; } section { padding:48px 0; } .duas { grid-template-columns:1fr; gap:22px; } .lista li { grid-template-columns:1fr; gap:4px; } .caminho { grid-template-columns:1fr; } .caminho li { padding:16px 0 14px 18px; border-top:0; border-left:6px solid var(--linha); } .tres { grid-template-columns:1fr; } .tres > div { border-left:0; border-top:1px solid var(--linha); } .tres > div:first-child { border-top:0; } .op summary { grid-template-columns:40px 1fr 22px; padding:18px 16px; } .op .n { font-size:28px; } .op .t { font-size:18px; } .op .c { padding:0 16px 20px 16px; } .topo span { display:none; } }
+  @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } .op .s::before, .op .s::after { transition:none; } }
+</style>
+</head>
+<body>
+<div class="trilho" aria-hidden="true"><i id="trilho"></i></div>
+<header class="topo"><img src="/logo-atlantyx-escuro.png" alt="Atlantyx"><span>Dados e inteligência artificial</span></header>
+
+<div class="aviso" id="aviso"><h2>Abrindo a sua apresentação</h2><p>Só um instante.</p></div>
+
+<main id="conteudo" hidden>
+  <section class="capa" data-s="abertura">
+    <h1 id="titulo">Antes da nossa conversa.</h1>
+    <p class="lead" id="sub">Uma apresentação curta da Atlantyx, para chegarmos à reunião já falando do que interessa à sua empresa.</p>
+    <span class="tempo">Leitura de 4 minutos</span>
+    <div class="video" id="videoBox" hidden></div>
+  </section>
+
+  <section data-s="oportunidades" id="secOps">
+    <h2 id="opsTitulo">Três oportunidades para a sua empresa</h2>
+    <p class="lead">São hipóteses de partida, montadas a partir do que a sua empresa mostra ao mercado. Na reunião validamos com você o que faz sentido.</p>
+    <div class="ops" id="ops"></div>
+  </section>
+
+  <section data-s="atlantyx">
+    <div class="duas">
+      <h2>Quem é a Atlantyx</h2>
+      <div>
+        <p>A Atlantyx é uma empresa brasileira de dados e inteligência artificial. Trabalhamos do dado bruto até a decisão: engenharia de dados, indicadores de gestão, ciência de dados e agentes de IA.</p>
+        <p>Tudo sob o mesmo teto. Você não precisa coordenar três fornecedores para resolver um único problema.</p>
+        <p>Temos escritórios no Rio de Janeiro e em São Paulo e atendemos empresas médias e grandes em todo o país.</p>
+      </div>
+    </div>
+  </section>
+
+  <section data-s="fazemos">
+    <div class="duas">
+      <h2>O que fazemos</h2>
+      <ul class="lista">
+        <li><b>Inteligência artificial</b><span>Agentes de IA generativa, modelos preditivos, linguagem natural e análise de imagens, aplicados a vendas, atendimento e automação de processos.</span></li>
+        <li><b>Indicadores e painéis</b><span>Painéis de gestão estratégica e operacional, com uma só versão dos números para toda a diretoria.</span></li>
+        <li><b>Engenharia de dados</b><span>Integração das fontes que a empresa já tem, cargas confiáveis e uma base única para decidir.</span></li>
+        <li><b>Governança de dados e de IA</b><span>Regras claras sobre quem responde por cada dado, proteção contra respostas erradas da IA e trilha de auditoria.</span></li>
+        <li><b>Custo e operação de dados</b><span>Controle do gasto com nuvem e bancos de dados, desempenho e confiabilidade do ambiente.</span></li>
+        <li><b>Times dedicados</b><span>Especialistas em IA, indicadores e engenharia de dados somados ao seu time, pelo tempo que o projeto pedir.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section data-s="caminho">
+    <h2>Do dado bruto à decisão</h2>
+    <p class="lead">Os seus sistemas já guardam as respostas. O trabalho é fazê-las chegar a quem decide.</p>
+    <ol class="caminho">
+      <li><h3>Dados brutos</h3><p>Sistemas de gestão, vendas, sensores e planilhas, como estão hoje.</p></li>
+      <li><h3>Integração</h3><p>As fontes passam a formar uma visão única e confiável.</p></li>
+      <li><h3>Inteligência</h3><p>O volume vira clareza: painéis, análises e modelos.</p></li>
+      <li><h3>IA em ação</h3><p>Agentes que antecipam, recomendam e executam a rotina.</p></li>
+      <li><h3>Valor para o negócio</h3><p>Decisão mais rápida, com o número certo na mesa.</p></li>
+    </ol>
+  </section>
+
+  <section data-s="modelos">
+    <h2>Três formas de trabalhar com a gente</h2>
+    <p class="lead">A escolha depende do estágio e da urgência da sua empresa.</p>
+    <div class="tres">
+      <div><h3>Projetos e soluções</h3><p>Entrega de ponta a ponta: da arquitetura de dados aos painéis e à IA em produção.</p></div>
+      <div><h3>Alocação de especialistas</h3><p>O perfil certo dedicado ao seu time, sob demanda, para acelerar entregas críticas.</p></div>
+      <div><h3>Agentes como serviço</h3><p>Agentes de IA operando de forma contínua em atendimento, vendas e automação, pagos conforme o uso.</p></div>
+    </div>
+  </section>
+
+  <section class="escuro" data-s="garantias">
+    <div class="duas">
+      <h2>Governança desde o primeiro dia</h2>
+      <ul class="lista">
+        <li><b>Observabilidade de dados</b><span>Sabemos se cada carga chegou, no prazo e completa, antes de alguém usar o número.</span></li>
+        <li><b>Governança de dados</b><span>Catálogo, responsáveis e origem de cada dado, com classificação e retenção conforme a LGPD.</span></li>
+        <li><b>Governança de IA</b><span>Inventário dos modelos, limites de autonomia, supervisão humana e explicação de cada decisão automatizada.</span></li>
+        <li><b>Investimento protegido</b><span>Cada projeto conta com seguro de erros e omissões.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="fim" data-s="proximo">
+    <h2>O próximo passo é a nossa conversa</h2>
+    <p class="quando" id="quando" hidden></p>
+    <p class="lead" id="proxTexto">Em poucos minutos mostramos por onde começar, pela oportunidade de maior retorno para a sua empresa.</p>
+    <div class="acoes">
+      <a class="bt p" id="btWhats" href="#" target="_blank" rel="noopener" hidden>Falar pelo WhatsApp</a>
+      <a class="bt s" id="btMail" href="mailto:contato@atlanteam.com.br">Responder por e-mail</a>
+    </div>
+  </section>
+</main>
+
+<footer id="rodape" hidden><span>Atlantyx · Rio de Janeiro e São Paulo</span><span><a href="mailto:contato@atlanteam.com.br">contato@atlanteam.com.br</a> · <a href="https://atlanteam.com.br" target="_blank" rel="noopener">atlanteam.com.br</a></span></footer>
+
+<script>
+(function () {
+  var k = (location.pathname.match(/\/a\/([A-Za-z0-9_-]{8,24})/) || [])[1] || new URLSearchParams(location.search).get('k') || '';
+  var $ = function (id) { return document.getElementById(id); };
+  var txt = function (el, t) { el.textContent = t; };
+  var api = function (corpo) { return fetch('/api/lead-capture', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) }).then(function (r) { return r.json(); }); };
+  var ev = function (o) { try { var b = new Blob([JSON.stringify(Object.assign({ evento: 'apresentacao_evento', k: k }, o))], { type: 'application/json' }); if (!(navigator.sendBeacon && navigator.sendBeacon('/api/lead-capture', b))) api(Object.assign({ evento: 'apresentacao_evento', k: k }, o)).catch(function () {}); } catch (_) {} };
+  var pronto = false;
+  var falha = function (t, s) { txt($('aviso').querySelector('h2'), t); txt($('aviso').querySelector('p'), s); };
+  if (!k) return falha('Link incompleto', 'Abra a apresentação pelo link que enviamos por e-mail ou WhatsApp.');
+
+  api({ evento: 'apresentacao', k: k }).then(function (d) {
+    if (!d || !d.success || !d.dados) return falha('Não encontramos esta apresentação', 'O link pode ter sido digitado errado. Peça um novo respondendo ao nosso e-mail.');
+    var a = d.dados, emp = a.empresa || 'a sua empresa';
+    if (a.primeiro) txt($('titulo'), a.primeiro + ', antes da nossa conversa.');
+    txt($('sub'), 'Uma apresentação curta da Atlantyx, montada para ' + (a.empresa ? 'a ' + a.empresa : 'a sua empresa') + ', para chegarmos à reunião já falando do que interessa.');
+    document.title = 'Atlantyx — para ' + emp;
+    var ops = a.oportunidades || [];
+    if (!ops.length) $('secOps').hidden = true;
+    else { txt($('opsTitulo'), (ops.length === 1 ? 'Uma oportunidade' : ops.length === 2 ? 'Duas oportunidades' : 'Três oportunidades') + ' para ' + (a.empresa ? 'a ' + a.empresa : 'a sua empresa'));
+      ops.forEach(function (o, i) {
+        var det = document.createElement('details'); det.className = 'op'; if (i === 0) det.open = true;
+        var sm = document.createElement('summary'), n = document.createElement('span'), t = document.createElement('span'), s = document.createElement('span');
+        n.className = 'n'; txt(n, String(i + 1)); t.className = 't'; txt(t, o.titulo || ''); s.className = 's'; s.setAttribute('aria-hidden', 'true'); sm.appendChild(n); sm.appendChild(t); sm.appendChild(s); det.appendChild(sm);
+        var dl = document.createElement('dl'); dl.className = 'c';
+        [['Ponto de atenção', o.atencao], ['Como ajuda', o.ajuda]].forEach(function (p) { if (!p[1]) return; var dt = document.createElement('dt'), dd = document.createElement('dd'); txt(dt, p[0]); txt(dd, p[1]); dl.appendChild(dt); dl.appendChild(dd); });
+        det.appendChild(dl); det.addEventListener('toggle', function () { if (det.open && pronto) ev({ tipo: 'oportunidade', n: i + 1 }); });   // só conta o que a pessoa abriu, não a 1ª que já vem aberta
+        $('ops').appendChild(det); }); }
+    if (a.reuniao) { var dt = new Date(a.reuniao.length <= 16 ? a.reuniao + ':00' : a.reuniao); if (!isNaN(dt)) { $('quando').hidden = false; txt($('quando'), 'Nossa reunião: ' + dt.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }) + ', às ' + dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '.'); } }
+    if (a.vendedor) txt($('proxTexto'), a.vendedor.split(' ')[0] + ' vai mostrar por onde começar, pela oportunidade de maior retorno para ' + (a.empresa ? 'a ' + a.empresa : 'a sua empresa') + '.');
+    if (a.whatsapp) { var w = $('btWhats'); w.hidden = false; w.href = 'https://wa.me/' + String(a.whatsapp).replace(/\D/g, '') + '?text=' + encodeURIComponent('Olá, vi a apresentação da Atlantyx' + (a.empresa ? ' para a ' + a.empresa : '') + ' e quero conversar.'); }
+    if (a.video_url) { var vb = $('videoBox'); vb.hidden = false;
+      if (/youtube\.com|youtu\.be/.test(a.video_url)) { var id = (a.video_url.match(/(?:v=|youtu\.be\/|embed\/)([A-Za-z0-9_-]{6,})/) || [])[1]; if (id) { var f = document.createElement('iframe'); f.src = 'https://www.youtube-nocookie.com/embed/' + id; f.title = 'Vídeo de apresentação da Atlantyx'; f.allow = 'accelerometer; encrypted-media; picture-in-picture'; f.allowFullscreen = true; vb.appendChild(f); } else vb.hidden = true; }
+      else { var v = document.createElement('video'); v.src = a.video_url; v.controls = true; v.preload = 'metadata'; v.playsInline = true; v.addEventListener('play', function () { ev({ tipo: 'video' }); }, { once: true }); vb.appendChild(v); } }
+    $('aviso').hidden = true; $('conteudo').hidden = false; $('rodape').hidden = false;
+    ev({ tipo: 'abriu' }); medir(); setTimeout(function () { pronto = true; }, 600);
+    ['btWhats', 'btMail'].forEach(function (id) { $(id).addEventListener('click', function () { ev({ tipo: 'cta' }); }); });
+  }).catch(function () { falha('Não conseguimos abrir agora', 'Tente de novo em alguns minutos.'); });
+
+  // tempo visível por seção + barra de leitura
+  function medir() {
+    var vis = {}, acum = {}, t0 = Date.now(), total = 0, ult = Date.now(), ativo = !document.hidden;
+    var tique = function () { var ag = Date.now(), dt = (ag - ult) / 1000; ult = ag; if (!ativo || dt > 5) return; total += dt; Object.keys(vis).forEach(function (s) { if (vis[s]) acum[s] = (acum[s] || 0) + dt; }); };
+    setInterval(tique, 1000);
+    if ('IntersectionObserver' in window) { var io = new IntersectionObserver(function (es) { es.forEach(function (e) { vis[e.target.getAttribute('data-s')] = e.isIntersecting; }); }, { threshold: 0.35 }); document.querySelectorAll('[data-s]').forEach(function (s) { io.observe(s); }); }
+    var enviado = {}, totEnv = 0;
+    var despachar = function () { tique(); Object.keys(acum).forEach(function (s) { var d = Math.round(acum[s] - (enviado[s] || 0)); if (d >= 3) { enviado[s] = (enviado[s] || 0) + d; ev({ tipo: 'secao', secao: s, seg: d }); } }); var dT = Math.round(total - totEnv); if (dT >= 3) { totEnv += dT; ev({ tipo: 'tempo', seg: dT }); } };
+    document.addEventListener('visibilitychange', function () { ativo = !document.hidden; ult = Date.now(); if (document.hidden) despachar(); });
+    window.addEventListener('pagehide', despachar); setInterval(despachar, 30000);
+    var barra = $('trilho'), rolar = function () { var h = document.documentElement, p = h.scrollHeight - h.clientHeight; barra.style.height = (p > 0 ? Math.min(100, h.scrollTop / p * 100) : 100) + '%'; };
+    window.addEventListener('scroll', rolar, { passive: true }); rolar();
+  }
+})();
+</script>
+</body>
+</html>

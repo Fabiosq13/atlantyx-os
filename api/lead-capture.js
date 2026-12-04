@@ -98,6 +98,13 @@ async function handler(req, res) {
     try { await _funilConta(req.body.utm?.campaign, et); } catch (_) {}
     return res.status(200).json({ success: true });
   }
+  // v3.710: página de apresentação personalizada (/a/<código>) — entrega os dados públicos do lead e registra o que ele abriu
+  if (req.body && (req.body.evento === 'apresentacao' || req.body.evento === 'apresentacao_evento')) {
+    try { const A = await _apres();
+      if (req.body.evento === 'apresentacao') { const d = await A.publico(req.body.k); if (!d) return res.status(200).json({ success: false, error: 'apresentação não encontrada' }); return res.status(200).json({ success: true, dados: { ...d, whatsapp: await _whatsComercialOuCartao().catch(() => null) } }); }
+      return res.status(200).json({ success: true, ...(await A.registrar(req.body.k, { tipo: req.body.tipo, secao: req.body.secao, seg: req.body.seg, n: req.body.n })) });
+    } catch (e) { console.warn('[apresentacao]', e.message); return res.status(200).json({ success: false, error: 'indisponível agora' }); }
+  }
   if (req.body && req.body.evento === 'visita') {
     try {
       const { neon } = await import('@neondatabase/serverless');
@@ -280,6 +287,14 @@ async function _inserirLead(sql, id, lead) {
 }
 // v3.184: integrações de um lead já gravado (2º passo do formulário do site). A trava (etapas → 'processando')
 // garante uma execução só, mesmo com a página e o servidor chamando ao mesmo tempo.
+// v3.710: apresentações personalizadas (kv_store, sem tabela nova)
+async function _apres() {
+  const { neon } = await import('@neondatabase/serverless'); const sql = neon(process.env.DATABASE_URL);
+  const kv = async (k, v) => { if (v === undefined) { const r = await sql`SELECT value FROM kv_store WHERE key = ${k} LIMIT 1`; const x = r[0]?.value; return typeof x === 'string' ? JSON.parse(x) : (x ?? null); }
+    await sql`INSERT INTO kv_store (key, value, updated_at) VALUES (${k}, ${JSON.stringify(v)}, NOW()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`; return v; };
+  const { criarApresentacoes } = await import('../lib/apresentacao.js');
+  return criarApresentacoes({ kv, base: (process.env.MEDIA_PUBLIC_BASE || 'https://atlantyx-os.vercel.app') });
+}
 export async function processarLeadGravado(leadId) {
   const { neon } = await import('@neondatabase/serverless');
   const sql = neon(process.env.DATABASE_URL);
@@ -303,6 +318,12 @@ export async function processarLeadGravado(leadId) {
   etapas.alerta = al.status === 'fulfilled' ? 'ok' : 'falha: ' + al.reason?.message;
   if (msg.status === 'fulfilled') { mensagem = msg.value; etapas.mensagem = 'ok'; } else etapas.mensagem = 'falha: ' + msg.reason?.message;
   if (hs.status === 'fulfilled') { contactId = hs.value.contato_id; dealId = hs.value.negocio_id || null; etapas.hubspot = `ok — contato ${hs.value.acao}`; } else etapas.hubspot = 'falha: ' + hs.reason?.message;
+  // v3.710: apresentação personalizada do lead (quem é a Atlantyx + as oportunidades dele) — o link vai no WhatsApp e no e-mail do Mapa
+  let apres = null;
+  try { const mp = await mapaP; if (lead.oferta === 'mapa_ia' && mp?.oportunidades?.length) { const { VENDEDORES } = await import('../lib/floresta-email.js');
+      apres = await (await _apres()).criar({ nome: lead.name, empresa: mp.empresa || lead.company, email: lead.email, telefone: lead.phone, setor: mp.setor, oportunidades: mp.oportunidades, vendedor: VENDEDORES.padrao.nome, lead_id: leadId, origem: 'mapa' });
+      etapas.apresentacao = 'ok — ' + apres.link; if (mensagem && mp.texto && mensagem === mp.texto) mensagem += '\n\nPreparei também uma apresentação curta da Atlantyx para a sua empresa: ' + apres.link; } }
+  catch (e) { etapas.apresentacao = 'falha: ' + String(e.message || e).slice(0, 140); }
   const podeB = await _podeWhats(lead, leadId);
   if (podeB.ok && mensagem) {
     try { await enviarWhatsApp(lead.phone, mensagem); etapas.whatsapp = 'ok'; if (dealId) await atualizarDealHubSpot(dealId, 'ABORDADO').catch(() => {}); }
@@ -311,7 +332,7 @@ export async function processarLeadGravado(leadId) {
   try { if (mensagem && etapas.whatsapp === 'ok') { await agendarFollowUp(lead, dealId, mensagem); etapas.followup = 'ok'; } else etapas.followup = 'sem 1ª mensagem no WhatsApp'; }
   catch (e) { etapas.followup = 'falha: ' + e.message; }
   // v3.701: o Mapa prometido vai TAMBÉM por e-mail ao lead (caixa de vendas), mesmo quando o WhatsApp falha ou é pulado
-  try { const mp = await mapaP; if (lead.oferta === 'mapa_ia') { const { mapaParaEmail, emailValido } = await import('../lib/mapa-email.js'); const em = mp?.texto ? mapaParaEmail(mp.texto, lead, mp.empresa) : null;
+  try { const mp = await mapaP; if (lead.oferta === 'mapa_ia') { const { mapaParaEmail, emailValido } = await import('../lib/mapa-email.js'); const em = mp?.texto ? mapaParaEmail(mp.texto, lead, mp.empresa, apres?.link || '') : null;
       if (!em) etapas.mapa_email = 'sem mapa para enviar'; else if (!emailValido(lead.email)) etapas.mapa_email = 'pulado: lead sem e-mail válido';
       else { const { enviarEmailLead } = await import('../lib/floresta-email.js'); await enviarEmailLead({ para: String(lead.email).trim(), assunto: em.assunto, corpo: em.corpo, remetente: 'Fabio Quintanilha', assinaturaImagem: true /* v3.708: assinatura padrão em imagem */ }); etapas.mapa_email = 'ok'; } } }
   catch (e) { etapas.mapa_email = 'falha: ' + String(e.message || e).slice(0, 160); }
@@ -340,7 +361,7 @@ async function gerarMapaOportunidades(lead) {
   const texto = `Olá${pn ? ' ' + pn : ''}, aqui é da Atlantyx. Segue o seu *Mapa de Oportunidades com IA* para a ${a.empresa || lead.company}:\n\n`
     + ops.map((o, i) => `*${i + 1}. ${String(o.solucao || '').trim()}*\n${o.dor ? 'Ponto de atenção: ' + String(o.dor).trim() + '\n' : ''}${o.como_ajuda ? 'Como ajuda: ' + String(o.como_ajuda).trim() : ''}`).join('\n\n')
     + `\n\nSe uma delas fizer sentido, mostro em 20 minutos como começar pela de maior retorno. Quer que eu reserve um horário?`;
-  return { texto, empresa: a.empresa || lead.company, setor: a.setor || null, resumo: a.resumo || null, fontes: (a.fontes || []).slice(0, 4), fonte: ped.fonte || null };
+  return { texto, empresa: a.empresa || lead.company, setor: a.setor || null, resumo: a.resumo || null, fontes: (a.fontes || []).slice(0, 4), fonte: ped.fonte || null, oportunidades: ops /* v3.710: vão para a página de apresentação */ };
 }
 async function alertarNovoLead(lead, mapa = null) {
   const nodemailer = (await import('nodemailer')).default;
