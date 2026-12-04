@@ -1652,6 +1652,7 @@ async function filaProcessar({ lote } = {}) {
   if (!it) return { ocioso: true };
   if (it.etapa === 'agendar' && it.metricool_id) { await sql`UPDATE autocampanha_fila SET etapa = 'fim', status = 'pronto', atualizado_em = NOW() WHERE id = ${it.id}`; return { id: it.id, ok: true, ja_agendado: true }; }
   const falhar = async (msg) => {
+    if (it.etapa === 'imagem' && it._arteErro) msg = 'arte padrão: ' + it._arteErro + ' · foto do gerador: ' + String(msg).slice(0, 110);
     const t = (it.tentativas || 0) + 1;
     // v2.76: imagem falhou de vez → segue sem imagem (texto não se perde; Instagram é pulado no agendar)
     if (it.etapa === 'imagem' && t >= 3 && it.tipo !== 'story') {
@@ -1721,7 +1722,7 @@ async function filaProcessar({ lote } = {}) {
         const prox = it.apenas_rascunho ? 'fim' : 'agendar';
         await sql`UPDATE autocampanha_fila SET imagem_url = ${ar.url}, etapa = ${prox}, status = ${prox === 'fim' ? 'pronto' : 'pendente'}, erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`;
         return { id: it.id, etapa: 'imagem', ok: true, proxima: prox, arte: 'padrao' };
-      } catch (e) { console.warn('[autocampanha] arte no padrão falhou, usando foto:', e.message); }
+      } catch (e) { console.warn('[autocampanha] arte no padrão falhou, usando foto:', e.message); it._arteErro = String(e.message || e).slice(0, 110); }   // v3.713: o motivo da arte entra no aviso do card
       const cena = it.imagem_prompt || `Professional corporate photograph illustrating: ${String(it.texto || '').replace(/\s+/g, ' ').substring(0, 220)}. Setting: energy utility control room or modern data center with dashboards.`;
       const prompt = `${cena} Photorealistic corporate photography, B2B technology consulting, natural light, shallow depth of field, navy blue and gold color accents.`;
       const r = await fetch(base + '/api/image-gen', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1736,7 +1737,7 @@ async function filaProcessar({ lote } = {}) {
           // chave recusada: tentar de novo não resolve — o post segue SEM imagem na hora
           const prox = it.apenas_rascunho ? 'fim' : 'agendar';
           await sql`UPDATE autocampanha_fila SET etapa = ${prox}, status = ${prox === 'fim' ? 'pronto' : 'pendente'}, tentativas = 0,
-            erro = ${'sem imagem — gerador sem acesso (chave do Ideogram recusada): ' + msg.substring(0, 140)}, atualizado_em = NOW() WHERE id = ${it.id}`;
+            erro = ${'sem imagem — ' + (it._arteErro ? 'arte padrão: ' + it._arteErro + ' · ' : '') + 'gerador sem acesso (chave do Ideogram recusada): ' + msg.substring(0, 140)}, atualizado_em = NOW() WHERE id = ${it.id}`;
           return { id: it.id, etapa: 'imagem', seguiu_sem_imagem: true, erro: msg };
         }
         throw new Error(msg);

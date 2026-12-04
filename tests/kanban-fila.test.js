@@ -23,3 +23,8 @@ test('sincronizar cria, não duplica, avança o status e não rebaixa o que a pe
   const c = sincronizar(movido, [it()], { agoraSP }); assert.equal(c.atualizados, 0); assert.equal(c.pecas[1].status, 'Publicado');
   assert.equal(sincronizar(null, [], { agoraSP }).pecas.length, 0);
 });
+test('v3.713: card sem imagem diz o motivo; quando a imagem chega o aviso sai', () => {
+  const a = sincronizar([], [it({ imagem_url: null, erro: 'sem imagem: gerador sem crédito' })], { agoraSP });
+  assert.match(a.pecas[0].titulo, /⚠ sem imagem$/); assert.match(a.pecas[0].narrativa, /Aviso do agente: sem imagem: gerador sem crédito/);
+  const b = sincronizar(a.pecas, [it()], { agoraSP }); assert.ok(!/⚠/.test(b.pecas[0].titulo)); assert.equal(b.pecas[0].design, 'https://exemplo.app/m/1.jpg');
+});
