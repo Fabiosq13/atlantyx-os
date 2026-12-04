@@ -335,7 +335,7 @@ async function gerarMapaOportunidades(lead) {
   let a = null; const ped = { empresa: lead.company, email: lead.email, site: lead.site, nome: lead.name, cargo: lead.job_title || lead.title, prazo_ms: 55000 /* v3.702 */ };
   try { const { analisarEmpresa } = await import('./prospeccao.js'); a = await analisarEmpresa(ped); } catch (e) { console.warn('[mapa] pesquisa falhou:', e.message); ped.falha = 'erro: ' + String(e.message).slice(0, 140); }
   const ops = (a?.oportunidades || []).filter(o => o && (o.solucao || o.como_ajuda)).slice(0, 3);
-  if (!ops.length) { const { mapaMinimo } = await import('../lib/mapa-minimo.js'); return { ...mapaMinimo(lead, a), motivo: ped.falha || (a ? 'a pesquisa achou a empresa, mas não devolveu oportunidades' : !process.env.ANTHROPIC_API_KEY ? 'chave da IA não configurada' : 'pesquisa sem resultado') }; }   // v3.704: o motivo aparece nas etapas do lead
+  if (!ops.length) { const { mapaMinimo } = await import('../lib/mapa-minimo.js'); return { ...mapaMinimo(lead, a), motivo: ped.falha || (a ? 'a pesquisa achou a empresa, mas não devolveu oportunidades' : !process.env.ANTHROPIC_API_KEY ? 'chave da IA não configurada' : 'pesquisa sem resultado') + (ped.site_falha ? ' · site não lido: ' + ped.site_falha : '') }; }   // v3.704: o motivo aparece nas etapas do lead
   const pn = String(lead.name || '').trim().split(/\s+/)[0] || '';
   const texto = `Olá${pn ? ' ' + pn : ''}, aqui é da Atlantyx. Segue o seu *Mapa de Oportunidades com IA* para a ${a.empresa || lead.company}:\n\n`
     + ops.map((o, i) => `*${i + 1}. ${String(o.solucao || '').trim()}*\n${o.dor ? 'Ponto de atenção: ' + String(o.dor).trim() + '\n' : ''}${o.como_ajuda ? 'Como ajuda: ' + String(o.como_ajuda).trim() : ''}`).join('\n\n')
