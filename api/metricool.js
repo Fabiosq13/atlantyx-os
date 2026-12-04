@@ -1661,7 +1661,7 @@ async function filaProcessar({ lote } = {}) {
       return { id: it.id, etapa: 'imagem', erro: msg, seguiu_sem_imagem: true };
     }
     // v3.300: falha NA ETAPA DE AGENDAR não é repetida sozinha — o Metricool pode ter criado o post antes do erro (até 3 cópias)
-    const agendarFinal = it.etapa === 'agendar';
+    const agendarFinal = it.etapa === 'agendar' && !/Acesso restrito|fa[çc]a login/i.test(String(msg));   // v3.716: "Acesso restrito" é a porta do próprio sistema recusando — nada chegou ao Metricool, então pode tentar de novo
     await sql`UPDATE autocampanha_fila SET status = ${t >= 3 || agendarFinal ? 'falhou' : 'pendente'}, tentativas = ${t}, erro = ${(agendarFinal ? 'agendamento falhou — confira no Metricool antes de reenviar: ' : '') + String(msg).substring(0, 260)}, atualizado_em = NOW() WHERE id = ${it.id}`;
     return { id: it.id, etapa: it.etapa, erro: msg, tentativa: t, desistiu: t >= 3 || it.etapa === 'agendar' };
   };
@@ -2113,14 +2113,17 @@ async function autoCampanhaExecutar({ dias, horarios, pular_fim_de_semana, tema,
       // v3.486: MIX 4 × 1 — 4 posts de conteúdo (valor, pergunta específica no fim) para 1 de oferta (dor → oferta da campanha + "comente PALAVRA")
       const _dia = Math.floor(Date.parse(slot.data + 'T12:00:00Z') / 864e5), _ehOferta = _dia % 5 === 0;
       const _OFc = await ofertaAtual().catch(() => ({})), _ofCamp = (_OFc.texto || (trilha ? trilha.oferta : '') || OFERTA_LP), _palavra = ['MAPA', 'QUERO', 'DADOS', 'DIAGNÓSTICO'][_dia % 4];
-      const system = `Você escreve posts de LinkedIn para a Atlantyx — consultoria brasileira de dados e IA, 17 anos de mercado, clientes como CPFL Energia, Enel e Caixa Capitalização. ${ICP_TEXTO}
+      const system = `Você escreve posts de LinkedIn para a Atlantyx — consultoria brasileira de dados e IA, 17 anos de mercado, que atende empresas médias e grandes de energia, bancos, indústria e varejo. ${ICP_TEXTO}
 
 REGRAS:
 - Escreva para o dono/C-level: comece pela consequência de negócio (dinheiro, risco, prazo), não pela ferramenta; sem tutorial, sem "como fazer" técnico, sem vaga/carreira.
 - Entre 60 e 130 palavras. Primeira linha precisa parar o scroll — sem "Você sabia que".
-- Uma ideia só por post, concreta. Traga um exemplo, um número ou uma situação real de projeto.
-- Sem emoji em excesso (no máximo 1), sem hashtag genérica, sem "revolucionar", "transformar digitalmente", "game changer".
-- Nunca invente cliente, número ou caso que não foi informado.
+- Uma ideia só por post, concreta: uma situação que o executivo reconhece no dia a dia dele.
+- PROIBIDO inventar: nada de "um banco grande fez…", "um COO de siderurgia descobriu…", "340 leads", "12% convertidos", "caiu 2%" — nenhum cliente, caso, percentual, valor ou resultado que não tenha sido informado. Fale da situação em geral ("é comum que…", "em muitas empresas…") ou em forma de pergunta.
+- EMOJIS: use de 2 a 4, com função (abrir a primeira linha, marcar os pontos, apontar a chamada final com 👉). Nunca em sequência nem como enfeite.
+- Formato que se lê no celular: frases curtas, uma linha em branco entre os blocos, no máximo 3 linhas por bloco.
+- Sem hashtag genérica, sem "revolucionar", "transformar digitalmente", "game changer".
+- CHAMADA PARA AÇÃO (obrigatória, última linha de TODO post): comece com 👉 e diga o que a pessoa ganha e como pedir — a oferta é: ${_ofCamp}. Ex.: "👉 Quer ver onde a IA dá retorno na sua empresa? Peça o Mapa de Oportunidades, grátis: link no primeiro comentário ou no QR code da imagem."
 - Português do Brasil, tom de quem entende do assunto falando com um par.
 
 ${_ehOferta ? `ESTE POST É DE OFERTA (1 a cada 5 posts):
@@ -2129,8 +2132,8 @@ ${_ehOferta ? `ESTE POST É DE OFERTA (1 a cada 5 posts):
 - Não escreva a URL no texto — o sistema coloca o link no comentário.`
 : `ESTE POST É DE CONTEÚDO (4 a cada 5 posts — é o que faz a página ganhar seguidores e alcance):
 - Entregue valor de verdade: uma opinião forte, um aprendizado de projeto (sem citar cliente), um erro comum e como evitar, um bastidor.
-- NÃO venda, NÃO ofereça diagnóstico, NÃO fale "link no comentário".
-- Termine com UMA pergunta específica que um diretor responde com a experiência dele (ex.: "Na sua empresa, o fechamento sai antes ou depois do dia 10?") — nunca "o que você acha?".`}
+- O corpo não vende: a venda fica só na chamada da última linha.
+- Antes da chamada, faça UMA pergunta específica que um diretor responde com a experiência dele (ex.: "Na sua empresa, o fechamento sai antes ou depois do dia 10?") — nunca "o que você acha?".`}
 
 IMAGEM — escreva também, EM INGLÊS, a descrição de UMA cena fotográfica que ilustre ESTE post especificamente.
 Deve ser concreta e do mundo corporativo real: salas de controle de energia, subestações, turbinas eólicas, data centers,
@@ -2159,7 +2162,7 @@ Evite repetir o mesmo ângulo de outros posts da semana.${trilha ? '\n' + briefi
         utm_campaign: `${trilha ? 'alv-' + trilha.id + '_' : ''}${slot.data}_${slot.hora.replace(':', '')}`, utm_content: (j.angulo || '').substring(0, 40).replace(/\s+/g, '-').toLowerCase() });
       j.link = `${base}/captura.html?${utm.toString()}`;
       j.comentario = `${j.oferta ? j.oferta.charAt(0).toUpperCase() + j.oferta.slice(1) + ' → ' : ''}${j.link}`;
-      if (!_ehOferta) { j.comentario = null; j.oferta = null; } // v3.486: post de conteúdo não leva link nem oferta (o QR da arte continua levando à página)
+      if (!j.oferta) j.oferta = 'Mapa de Oportunidades com IA, grátis'; j.comentario = `${j.oferta.charAt(0).toUpperCase() + j.oferta.slice(1)} → ${j.link}`;   // v3.716: TODO post leva a chamada e o link (pedido do fundador); antes só 1 a cada 5
       // v2.30: cada rede tem o seu caminho para o link.
       //  LinkedIn  → link no 1º comentário (preserva alcance)
       //  Instagram → link no texto NÃO é clicável; o caminho é "link na bio" + o link visível
@@ -2168,13 +2171,13 @@ Evite repetir o mesmo ângulo de outros posts da semana.${trilha ? '\n' + briefi
       const temIg = redesAlvo.some(r => /instagram/i.test(r));
       const temFb = redesAlvo.some(r => /facebook/i.test(r));
       const temLi = redesAlvo.some(r => /linkedin/i.test(r));
-      if (temIg && _ehOferta) {
+      if (temIg) {
         const utmIg = new URLSearchParams({ ...Object.fromEntries(utm), utm_source: 'instagram' });
         j.link_instagram = `${base}/captura.html?${utmIg.toString()}`;
         j.texto = String(j.texto).replace(/o link est[áa] no primeiro coment[áa]rio\.?/i, '').trim()
           + `\n\n${cta_instagram || ('👉 ' + (j.oferta ? j.oferta.charAt(0).toUpperCase() + j.oferta.slice(1) : 'Receba grátis seu Mapa de Oportunidades com IA') + ': ' + String(j.link_instagram).replace(/^https?:\/\//, ''))}`; // v3.32: CTA configurado (sem "link na bio")
         j.link_bio = `${base}/captura.html?utm_source=instagram&utm_medium=bio`;
-      } else if (temFb && !temLi && _ehOferta) {
+      } else if (temFb && !temLi) {
         j.texto = String(j.texto).replace(/o link est[áa] no primeiro coment[áa]rio\.?/i, '').trim() + `\n\n👉 ${j.link}`;
       }
 
@@ -2821,22 +2824,22 @@ async function campanhaCompleta({ forcar = false, onPasso = () => {}, ativarAnun
     // 7) as 3 campanhas do dia: cadastra e agenda cada uma num horário livre
     const doDia = (est.campanhas_do_dia || []).slice(0, CAMPANHAS_POR_DIA); let slots = [];
     try {
-      const sql = await _filaTabela().catch(() => null); let alvo = hojeSP, faltam = CAMPANHAS_POR_DIA, ultimoResumo = '';
-      for (let d = 0; d <= 5; d++) {
+      const sql = await _filaTabela().catch(() => null); let alvo = hojeSP, faltam = CAMPANHAS_POR_DIA, ultimoResumo = '', diasFeitos = 0; const DIAS_GERAR = 2;   // v3.716: hoje + o próximo dia com vaga
+      for (let d = 0; d <= 6; d++) {
         alvo = _addDias(hojeSP, d); let ja = 0; try { ja = sql ? (await sql`SELECT COUNT(*)::int AS n FROM autocampanha_fila WHERE data = ${alvo} AND status <> 'falhou' AND COALESCE(tipo, 'post') <> 'story'`)[0]?.n || 0 : 0; } catch (_) {}
         faltam = Math.max(0, CAMPANHAS_POR_DIA - ja); if (!faltam) { if (d === 0) passo(true, `Hoje já foram geradas as ${CAMPANHAS_POR_DIA} campanhas do dia`); continue; }
         const { plano } = await autoCampanhaPlanejar({ dias: 1, horarios: HORARIOS_CANDIDATOS, data_inicio: alvo }); ultimoResumo = plano.resumo;
         const vagos = plano.vagos || []; const pegos = [];
         for (const h of HORARIOS_CANDIDATOS) { const v = vagos.find(x => x.hora === h); if (v && pegos.length < faltam && pegos.every(x => Math.abs(_minutos(x.hora) - _minutos(v.hora)) >= 90)) pegos.push(v); }
         if (!pegos.length) { if (d === 0) passo(true, 'Hoje não há mais horário livre (fim de semana, horário já passado ou agenda cheia): vou gerar para o próximo dia com vaga'); continue; }
-        slots = pegos.sort((a, b) => a.hora.localeCompare(b.hora)); if (d > 0) passo(true, `Campanhas geradas para ${alvo.slice(8)}/${alvo.slice(5, 7)} (primeiro dia com horário livre)`); if (slots.length < faltam) passo(false, `Só achei ${slots.length} horário(s) livre(s) em ${alvo.slice(8)}/${alvo.slice(5, 7)} para ${faltam} campanha(s)`); break;
+        pegos.sort((a, b) => a.hora.localeCompare(b.hora)); slots = slots.concat(pegos); diasFeitos++; if (d > 0) passo(true, `Campanhas geradas para ${alvo.slice(8)}/${alvo.slice(5, 7)} (${diasFeitos === 1 ? 'primeiro dia com horário livre' : 'dia seguinte, para revisão no Kanban antes de publicar'})`); if (pegos.length < faltam) passo(false, `Só achei ${pegos.length} horário(s) livre(s) em ${alvo.slice(8)}/${alvo.slice(5, 7)} para ${faltam} campanha(s)`); if (diasFeitos >= DIAS_GERAR) break;
       }
       if (!slots.length) passo(false, 'Não achei horário livre nos próximos 5 dias. ' + String(ultimoResumo).slice(0, 120));
     } catch (e) { passo(false, 'Horários do dia: ' + String(e.message).slice(0, 140)); }
     const C = await import('./campanhas.js').catch(() => null), icp = est.icp || {}; R.itens = [];
     for (let i = 0; i < slots.length; i++) {
       const sel = pbc?.sels?.[i] || null, vtl = sel ? pbc.pb.verticais.find(v => v.id === sel.vertical_id) : null;
-      const c = { ...(doDia[i] || { nome: 'Campanha ' + (i + 1), angulo: est.mudancas?.[0] || '', objetivo: 'Gerar leads do ICP' }), ...(sel ? { vertical_id: sel.vertical_id, angulo_id: sel.angulo_id } : {}) }, s = slots[i]; let camp = null;
+      const c = { ...(doDia[doDia.length ? i % doDia.length : 0] || { nome: 'Campanha ' + (i + 1), angulo: est.mudancas?.[0] || '', objetivo: 'Gerar leads do ICP' }), ...(sel ? { vertical_id: sel.vertical_id, angulo_id: sel.angulo_id } : {}) }, s = slots[i]; let camp = null;
       try { camp = (await C._salvar({ campanha: { nome: `${s.data.slice(8)}/${s.data.slice(5, 7)} ${s.hora} · ${String(c.nome).slice(0, 55)}`, objetivo: c.objetivo || 'Gerar leads do ICP e convertê-los em reuniões', inicio: s.data, fim: s.data, orcamento: 0,
         plano: { tipo: 'proprio', objetivo: c.objetivo || 'Gerar leads qualificados do ICP', publico: vtl ? `${vtl.nome}: ${vtl.decisores.join(', ')}` : (icp.quem_compra || 'C-levels e donos de empresas médias e grandes'), oferta: 'Mapa de Oportunidades com IA (grátis, sem reunião, no WhatsApp)', dor: vtl ? vtl.dores.join('; ') : (icp.dores || []).join('; '), prova: '17 anos de mercado; clientes de energia e financeiro', mensagem: c.angulo || '', racional: [`Criada em ${hojeSP} pelo agente de marketing`, sel ? `Playbook ${pbc.pb.horizonte} v${pbc.pb.versao}: vertical ${sel.vertical_nome} × ângulo ${sel.angulo_nome}${sel.exploracao ? ' (teste)' : ''}` : '', ...(est.aprendizados || [])].filter(Boolean).join('\n') },
         metas: { leads: Number(c.meta_leads) || null, reunioes: null } } }, 'agente-marketing')).campanha; } catch (e) { passo(false, `Não consegui cadastrar a campanha das ${s.hora}: ${String(e.message).slice(0, 100)}`); }
