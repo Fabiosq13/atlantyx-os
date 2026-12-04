@@ -190,6 +190,8 @@ window.ATX_TODO = (() => {
     else if (j.ativa && !j.logado) tela();
     var go = function () {
       var el = document.getElementById('atxUsuario'); if (!el) return;
+      // v3.697: usuário, Sair e Trocar senha também no topo do menu lateral (visível em qualquer tela e no celular)
+      try { var su = document.getElementById('sbUsuario'); if (su && j.usuario) { var ee = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }; su.style.display = ''; su.innerHTML = '<div style="font-weight:600;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">&#128100; ' + ee(j.usuario.nome || j.usuario.login) + '</div>' + (j.usuario.perfil ? '<div style="font-size:10px;color:var(--t3);margin-top:1px;">Perfil: ' + ee(j.usuario.perfil) + '</div>' : '') + '<div style="display:flex;gap:6px;margin-top:7px;"><button class="btn btn-g" style="flex:1;font-size:11px;padding:6px 8px;" onclick="atxSair()">&#10162; Sair</button><button class="btn btn-g" style="flex:1;font-size:11px;padding:6px 8px;" onclick="atxTrocarSenha()">Trocar senha</button></div>'; } } catch (_) {}
       if (j.usuario) { el.style.display = ''; el.innerHTML = '<span title="' + (j.usuario.perfil ? 'Perfil: ' + j.usuario.perfil : '') + '">👤 ' + (j.usuario.nome || j.usuario.login) + '</span> <a href="javascript:void(0)" onclick="atxTrocarSenha()" style="color:var(--t2);margin-left:4px;" title="Trocar a minha senha">senha</a> · <a href="javascript:void(0)" onclick="atxSair()" style="color:var(--t2);">sair</a>'; }
       else if (!j.ativa && !j.primeiro_acesso) { el.style.display = ''; el.innerHTML = '<span style="color:var(--gold);">⚠ login desligado</span>'; }
       if (j.usuario && j.usuario.trocar_senha) setTimeout(function () { window.atxTrocarSenha(true); }, 800);
@@ -899,6 +901,7 @@ body.sb-aberto #sbAba{left:222px;z-index:99991;opacity:1;}
     <div class="sb-sub">Monitor de Agentes · LIVE</div>
     <div style="font-family:var(--M);font-size:9px;color:var(--t3);margin-top:2px;" id="sidebarBuildId" title="Build atual — click para checar saúde">ATX-carregando...</div>
   </div>
+  <div id="sbUsuario" style="display:none;padding:9px 14px;border-bottom:1px solid var(--bd);font-size:11.5px;"></div>
   <nav class="sb-nav">
     <!-- v3.690: a tela Assuntos · ATLAS (IA central) é a tela principal do sistema; o Dashboard vem em seguida -->
     <div class="sbi" onclick="nav('s0assuntos',this)">&#127968; Início · IA central (ATLAS)</div>
@@ -38032,7 +38035,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.696] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.697] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -38048,7 +38051,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.696';
+window.__ATX_BUILD_ID__ = 'ATX-v3.697';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 // v3.690: vale também depois do login (quando o perfil é aplicado) — só enquanto o usuário ainda não navegou por conta própria
 window._abrirCasa = () => { try { if (window._casaFeita || !/^#?$/.test(location.hash) || !document.getElementById('page-dash')?.classList.contains('active')) return; if (typeof _navHist !== 'undefined' && _navHist.length) return; const d = window._telaCasa ? window._telaCasa() : 's0assuntos'; if (d !== 'dash') { nav(d, document.querySelector('.sbi[onclick*="\'' + d + '\'"]')); if (document.getElementById('page-' + d)?.classList.contains('active')) { window._casaFeita = true; try { _navHist.length = 0; } catch (_) {} } } } catch (_) {} };

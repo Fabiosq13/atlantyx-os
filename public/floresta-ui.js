@@ -27,7 +27,8 @@
 
   async function abrir() { if (!D) await carregar(false); else render(); }
   async function carregar(forcar) {
-    if (carregando) { if (forcar) recarregarDepois = true; return; } carregando = true;   // v3.548: pedido de recarga durante uma leitura não é mais descartado (a leitura antiga "devolvia" o card) const box = $('flApp'); if (box && !D) box.innerHTML = '<div style="padding:40px;text-align:center;color:var(--t3);font-size:12px;">🌳 Plantando a floresta… lendo contatos e negócios do HubSpot</div>';
+    if (carregando) { if (forcar) recarregarDepois = true; return; } carregando = true;   // v3.548: pedido de recarga durante uma leitura não é mais descartado (a leitura antiga "devolvia" o card)
+    const box = $('flApp'); if (box && !D) box.innerHTML = '<div style="padding:40px;text-align:center;color:var(--t3);font-size:12px;">🌳 Plantando a floresta… lendo contatos e negócios do HubSpot</div>';
     try { D = await api('floresta', { forcar: !!forcar }); for (const [id, pa] of Object.entries(MOVENDO)) { const c = D.cards.find(x => x.id === id); if (c && c.etapa !== pa) { c.etapa_real = c.etapa_real || c.etapa; c.etapa = pa; } } render(); marcasCarregar(); } catch (e) { if (box) box.innerHTML = '<div style="color:var(--red);padding:20px;">Erro: ' + esc(e.message) + '</div>'; }
     finally { carregando = false; if (recarregarDepois) { recarregarDepois = false; carregar(true); } }
   }
