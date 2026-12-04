@@ -332,7 +332,7 @@ async function atualizarLeadLocal(id, campos) {
 async function gerarMapaOportunidades(lead) {
   if (!lead.company) return null;
   // v3.602: plano de exceção — se a pesquisa falhar ou não achar oportunidade, entrega o MAPA MÍNIMO por setor e porte (hipóteses), nunca a mensagem genérica
-  let a = null; try { const { analisarEmpresa } = await import('./prospeccao.js'); a = await analisarEmpresa({ empresa: lead.company, email: lead.email, site: lead.site }); } catch (e) { console.warn('[mapa] pesquisa falhou:', e.message); }
+  let a = null; try { const { analisarEmpresa } = await import('./prospeccao.js'); a = await analisarEmpresa({ empresa: lead.company, email: lead.email, site: lead.site, nome: lead.name, cargo: lead.job_title || lead.title, prazo_ms: 55000 /* v3.702 */ }); } catch (e) { console.warn('[mapa] pesquisa falhou:', e.message); }
   const ops = (a?.oportunidades || []).filter(o => o && (o.solucao || o.como_ajuda)).slice(0, 3);
   if (!ops.length) { const { mapaMinimo } = await import('../lib/mapa-minimo.js'); return mapaMinimo(lead, a); }
   const pn = String(lead.name || '').trim().split(/\s+/)[0] || '';

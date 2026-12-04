@@ -135,11 +135,11 @@ Responda SOMENTE com JSON:
  "oportunidades":[{"dor":"...","solucao":"solução Atlantyx","como_ajuda":"1 frase concreta","caso":"caso Atlantyx parecido, se houver"}],
  "gancho":"1 frase para abrir a conversa conectando o momento da empresa a uma dor","fontes":["url1","url2"]}`;
   try {
-    const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal: AbortSignal.timeout(25000), /* v3.237: sem prazo a função passava dos 60 s */
+    const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal: AbortSignal.timeout(Math.max(10000, Math.min(90000, Number(c.prazo_ms) || 25000))), /* v3.237: sem prazo a função passava dos 60 s · v3.702: o Mapa da página de captura pede mais tempo (a pesquisa na web podia estourar os 25 s e o lead recebia a análise padrão) */
       headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: 1400, system,
         tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }],
-        messages: [{ role: 'user', content: `Empresa-alvo: ${alvo}${dominio ? ' (site provável: ' + dominio + ')' : ''}. Contato: ${c.nome}${c.cargo ? ', ' + c.cargo : ''}.${c.contexto ? ' Contexto do contato: ' + c.contexto + '.' : ''}` }] }) });
+        messages: [{ role: 'user', content: `Empresa-alvo: ${alvo}${c.site ? ' — site oficial informado pela própria pessoa: ' + c.site + ' (comece a pesquisa por ele)' : dominio ? ' (site provável: ' + dominio + ')' : ''}. Contato: ${c.nome || 'não informado'}${c.cargo ? ', ' + c.cargo : ''}.${c.contexto ? ' Contexto do contato: ' + c.contexto + '.' : ''}` }] }) });
     const d = await r.json();
     if (!r.ok) { console.warn('[analise] API:', d?.error?.message); return null; }
     const texto = (d.content || []).filter(x => x.type === 'text').map(x => x.text).join('\n');

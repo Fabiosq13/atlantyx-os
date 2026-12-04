@@ -145,6 +145,9 @@
     "api/vendas.js": {
       "maxDuration": 120
     },
+    "api/lead-capture.js": {
+      "maxDuration": 120
+    },
     "api/campanha-disparo.js": {
       "maxDuration": 120
     },
