@@ -359,6 +359,7 @@ async function handler(req, res) {
       marco_enviar_termo:    () => marcoEnviarTermo(params),
       marco_log:             () => marcoLog(params),
       marcos_kanban:         () => marcosKanban(params),
+      marcos_linha_tempo:    () => marcosLinhaTempo(params), // v3.694
       marcos_importar:       () => marcosImportarPlanilha(params),
       contrato_save:         () => contratoSave(params),
       contrato_list:         () => contratoList(params),
@@ -9578,13 +9579,30 @@ async function projetadoFontes({ meses = 12 } = {}) {
   } catch (_) {}
   return out;
 }
-async function orcamentoDre({ inicio, meses: nMeses = 12, crm = null, prevista = true, metodo = 'Cash' } = {}) {
+// v3.694: conta de imposto SOBRE A RECEITA (ISS, PIS, COFINS, IRPJ, CSLL, Simples; no QuickBooks, "Income Tax Expense"/Taxes).
+// Fora: encargos de folha e tributos que não são sobre a receita.
+export const _odEhImposto = nome => { const n = String(nome || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (/payroll|folha|inss|fgts|iptu|ipva|\biof\b|salari|taxa|tarifa|fee/.test(n)) return false;
+  return /income tax|\btax(es)?\b|imposto|tribut|\biss(qn)?\b|\bpis\b|cofins|irpj|csll|simples nacional|\bdas\b/.test(n); };
+// v3.694: FATURAMENTO NOVO (cenário realista) — receita de vendas que ainda não existem, a partir da meta cadastrada do ano.
+// Por mês: lacuna = meta do mês − o que já está na DRE (carteira da Agenda de Receitas, orçado, propostas do CRM);
+// realista = lacuna × rampa (venda nova leva o ciclo de venda para virar fatura) × realismo (parte da lacuna que se espera cumprir).
+// Não inventa receita acima da meta e nunca conta o que já está contratado.
+export function _odNovoRealista({ meses, mesHoje, metaAno = {}, jaNaDre = {}, realismo_pct = 60, rampa_meses = 4, desde = null }) {
+  const R = Math.max(0, Math.min(100, Number(realismo_pct))) / 100, N = Math.max(1, Math.min(12, parseInt(rampa_meses) || 1)), out = []; let k = 0;
+  for (const m of meses) { const meta = Number(metaAno[m.substring(0, 4)]) || 0; if (!(meta > 0) || m <= mesHoje || (desde && m < desde)) continue; k++;
+    const metaMes = meta / 12, ja = Number(jaNaDre[m]) || 0, lacuna = Math.max(0, metaMes - ja), rampa = Math.min(1, k / N);
+    out.push({ mes: m, meta: Math.round(metaMes), ja_na_dre: Math.round(ja), lacuna: Math.round(lacuna), rampa_pct: Math.round(rampa * 100), realista: Math.round(lacuna * rampa * R) }); }
+  return out;
+}
+async function orcamentoDre({ inicio, meses: nMeses = 12, crm = null, prevista = true, metodo = 'Cash', novo = null } = {}) {
   const hoje = _hojeBR(), mesHoje = hoje.substring(0, 7);
   const ini = /^\d{4}-\d{2}$/.test(String(inicio || '')) ? inicio : (() => { const d = new Date(hoje + 'T12:00:00'); d.setMonth(d.getMonth() - 5); return d.toISOString().substring(0, 7); })();
   const N = Math.max(3, Math.min(24, parseInt(nMeses) || 12));
   const meses = []; { const [a, m] = ini.split('-').map(Number); for (let i = 0; i < N; i++) { const d = new Date(a, m - 1 + i, 1); meses.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')); } }
   const fimJanela = meses[meses.length - 1]; const ultimoDia = m => { const [a, mm] = m.split('-').map(Number); return `${m}-${String(new Date(a, mm, 0).getDate()).padStart(2, '0')}`; };
   const out = { meses, mes_atual: mesHoje, grupos: {}, avisos: [], crm: null, qb_configurado: qbConfigurado() };
+  let aliqAno = {}; try { aliqAno = (await _fv2Cfg()).aliquota_ano || {}; } catch (_) { aliqAno = { ...ALIQ_ANO_PADRAO }; } // v3.694
   // contas: id → { nome, grupo }
   const linhas = {}; // chave → { nome, grupo, orcado:{}, real:{} }
   const GRUPO = acc => { const c = String(acc?.Classification || ''), t = String(acc?.AccountType || '');
@@ -9659,16 +9677,49 @@ async function orcamentoDre({ inicio, meses: nMeses = 12, crm = null, prevista =
       out.avisos.push('Receita dos meses futuros = Agenda de Receitas (marcos não faturados, sustentações e receitas cadastradas); o orçado do QuickBooks fica na coluna Orçado.');
     } catch (e) { out.avisos.push('Agenda de receitas: ' + e.message); }
   }
+  // v3.694: FATURAMENTO NOVO realista (opcional) — entra como receita e leva junto o custo de entregar
+  if (novo && novo.ativo !== false) { try {
+    const anos = [...new Set(meses.filter(m => m > mesHoje).map(m => m.substring(0, 4)))], mt = await _metasComPadrao(anos), metaAno = {}, fontes = {};
+    for (const a of anos) { const c = mt.por_ano?.[a]; if (c?.faturamento > 0) { metaAno[a] = c.faturamento; fontes[a] = c.padrao ? 'padrão de crescimento' : 'cadastrada'; } }
+    let realismo = Number(novo.realismo_pct), origem = 'informado na tela';
+    if (!(realismo > 0)) { realismo = 60; origem = 'padrão de 60% (sem histórico de meta × realizado para medir)';
+      try { const aA = hoje.substring(0, 4), mA = mt.por_ano?.[aA]?.faturamento, fA = await _faturamentoAno(parseInt(aA)), fr = (new Date(hoje + 'T12:00:00Z') - new Date(aA + '-01-01T12:00:00Z')) / (365 * 864e5);
+        if (mA > 0 && fA > 0 && fr > 0.25 && !mt.por_ano[aA].padrao) { realismo = Math.max(30, Math.min(100, Math.round(fA / (mA * fr) * 100))); origem = 'atingimento da meta de ' + aA + ' até hoje (faturado ÷ meta proporcional), limitado entre 30% e 100%'; } } catch (_) {} }
+    const ja = {}; for (const m of meses) ja[m] = Object.values(linhas).filter(l => l.grupo === 'receitas').reduce((t, l) => { const pv = usarPrev && !l.crm; return t + (l.crm ? (l.real[m] || 0) : pv ? 0 : (l.orcado[m] || 0)); }, 0);
+    const custoPct = Math.max(0, Math.min(100, Number(novo.custo_pct ?? 60))), tab = _odNovoRealista({ meses, mesHoje, metaAno, jaNaDre: ja, realismo_pct: realismo, rampa_meses: novo.rampa_meses ?? 4, desde: novo.desde || null });
+    if (tab.some(x => x.realista > 0)) {
+      const rec = { chave: 'novo_receita', nome: 'Faturamento novo — cenário realista (' + Math.round(realismo) + '% da lacuna para a meta)', grupo: 'receitas', crm: true, novo: true, orcado: {}, real: {} };
+      const gas = { chave: 'novo_gastos', nome: 'Custo de entregar o faturamento novo (' + Math.round(custoPct) + '%)', grupo: 'custos', crm: true, novo: true, orcado: {}, real: {} };
+      tab.forEach(x => { if (x.realista > 0) { rec.real[x.mes] = x.realista; gas.real[x.mes] = round(x.realista * custoPct / 100); } });
+      linhas.novo_receita = rec; linhas.novo_gastos = gas; }
+    out.novo = { meses: tab, metas: metaAno, metas_fonte: fontes, realismo_pct: Math.round(realismo), realismo_origem: origem, rampa_meses: Math.max(1, Math.min(12, parseInt(novo.rampa_meses ?? 4) || 1)), custo_pct: custoPct,
+      total_realista: tab.reduce((t, x) => t + x.realista, 0), total_lacuna: tab.reduce((t, x) => t + x.lacuna, 0), total_meta: tab.reduce((t, x) => t + x.meta, 0), total_ja: tab.reduce((t, x) => t + x.ja_na_dre, 0) };
+    if (!Object.keys(metaAno).length) out.avisos.push('Faturamento novo: não há meta de faturamento cadastrada para os anos da janela (Planejamento → Metas).');
+  } catch (e) { out.avisos.push('Faturamento novo: ' + e.message); } }
+  // v3.694: IMPOSTOS SOBRE A RECEITA em grupo próprio (antes ficavam misturados nas despesas) e PROVISÃO pela alíquota do ano:
+  // nos meses de hoje em diante de um ano com alíquota definida (ex.: 2027), o imposto = alíquota × receita do mês; o que já
+  // estiver lançado no mês corrente é descontado da provisão. Meses passados mostram o imposto lançado no QuickBooks.
+  for (const l of Object.values(linhas)) if (!l.crm && ['despesas', 'outras_despesas', 'custos'].includes(l.grupo) && _odEhImposto(l.nome)) { l.grupo = 'impostos'; l.imposto = true; }
+  const aliqDe = m => { const v = Number(aliqAno[m.substring(0, 4)]); return m >= mesHoje && v > 0 ? v : 0; };
   // MONTAGEM — por grupo e totais; meses futuros: real = projetado (orçado), CRM soma por cima
   const ehFuturo = m => m > mesHoje;
-  const ORDEM = ['receitas', 'custos', 'despesas', 'outras_receitas', 'outras_despesas'];
+  const ORDEM = ['receitas', 'impostos', 'custos', 'despesas', 'outras_receitas', 'outras_despesas'];
   // v3.113: mês corrente = realizado até hoje + orçado dos dias que faltam (antes só o parcial — os totais de 12 meses ficavam
   // curtos e o mês aparecia "abaixo do orçado" só porque ainda não terminou)
   const _dH = parseInt(hoje.substring(8, 10)), _dM = new Date(Date.UTC(parseInt(hoje), parseInt(hoje.substring(5, 7)), 0)).getUTCDate(), _resto = Math.max(0, 1 - _dH / _dM);
   const valorMes = (l, m) => { const o = round(l.orcado[m] || 0); const pv = usarPrev && l.grupo === 'receitas' && !l.crm; // receita futura vem da agenda
-    const r = l.crm ? round(l.real[m] || 0) : ehFuturo(m) ? (pv ? 0 : o) : m === mesHoje ? round((l.real[m] || 0) + (pv ? 0 : o * _resto)) : round(l.real[m] || 0); return { orcado: l.crm ? 0 : o, real: r }; };
+    const pi = l.imposto && aliqDe(m) > 0; // imposto de mês provisionado: vale só o já lançado; o resto vem da linha de provisão
+    const r = l.crm ? round(l.real[m] || 0) : ehFuturo(m) ? (pv || pi ? 0 : o) : m === mesHoje ? round((l.real[m] || 0) + (pv || pi ? 0 : o * _resto)) : round(l.real[m] || 0); return { orcado: l.crm ? 0 : o, real: r }; };
   if (meses.includes(mesHoje)) out.avisos.push(`Mês corrente (${mesHoje.substring(5, 7)}/${mesHoje.substring(0, 4)}): realizado até hoje + orçado dos ${_dM - _dH} dia(s) restantes.`);
   for (const g of ORDEM) {
+    if (g === 'impostos') { // a receita já está montada: provisiona
+      const prov = { chave: 'imposto_prov', nome: 'Provisão de impostos sobre a receita', grupo: 'impostos', crm: true, orcado: {}, real: {} }; const usados = new Set();
+      for (const m of meses) { const a = aliqDe(m); if (!a) continue; const rec = out.grupos.receitas.meses[m].real, lancado = Object.values(linhas).filter(l => l.imposto).reduce((t, l) => t + (m === mesHoje ? (l.real[m] || 0) : 0), 0);
+        const v = round(Math.max(0, rec * a / 100 - lancado)); if (v > 0) { prov.real[m] = v; usados.add(m.substring(0, 4) + ': ' + String(a).replace('.', ',') + '%'); } }
+      if (usados.size) { prov.nome += ' (' + [...usados].join(' · ') + ' da receita do mês)'; linhas.imposto_prov = prov;
+        out.provisao_impostos = { aliquotas: aliqAno, total: round(Object.values(prov.real).reduce((t, v) => t + v, 0)) };
+        out.avisos.push('Impostos de ' + [...usados].join(' e ') + ' da receita: provisionados nos meses de hoje em diante. A alíquota do ano é a cadastrada em Financeiro → configuração (alíquota por ano).'); }
+    }
     const ls = Object.values(linhas).filter(l => l.grupo === g).map(l => { const mm = Object.fromEntries(meses.map(m => [m, valorMes(l, m)]));
       const tot = { orcado: round(meses.reduce((a, m) => a + mm[m].orcado, 0)), real: round(meses.reduce((a, m) => a + mm[m].real, 0)) };
       return { chave: l.chave, nome: l.nome, crm: !!l.crm, meses: mm, total: tot }; })
@@ -9679,13 +9730,14 @@ async function orcamentoDre({ inicio, meses: nMeses = 12, crm = null, prevista =
   }
   const G = out.grupos; const calc = f => { const mm = Object.fromEntries(meses.map(m => [m, { orcado: round(f(m, 'orcado')), real: round(f(m, 'real')) }])); return { meses: mm, total: { orcado: round(meses.reduce((a, m) => a + mm[m].orcado, 0)), real: round(meses.reduce((a, m) => a + mm[m].real, 0)) } }; };
   out.resultados = {
-    lucro_bruto: calc((m, k) => G.receitas.meses[m][k] - G.custos.meses[m][k]),
-    resultado_operacional: calc((m, k) => G.receitas.meses[m][k] - G.custos.meses[m][k] - G.despesas.meses[m][k]),
-    resultado_liquido: calc((m, k) => G.receitas.meses[m][k] - G.custos.meses[m][k] - G.despesas.meses[m][k] + G.outras_receitas.meses[m][k] - G.outras_despesas.meses[m][k]),
+    receita_liquida: calc((m, k) => G.receitas.meses[m][k] - G.impostos.meses[m][k]), // v3.694
+    lucro_bruto: calc((m, k) => G.receitas.meses[m][k] - G.impostos.meses[m][k] - G.custos.meses[m][k]),
+    resultado_operacional: calc((m, k) => G.receitas.meses[m][k] - G.impostos.meses[m][k] - G.custos.meses[m][k] - G.despesas.meses[m][k]),
+    resultado_liquido: calc((m, k) => G.receitas.meses[m][k] - G.impostos.meses[m][k] - G.custos.meses[m][k] - G.despesas.meses[m][k] + G.outras_receitas.meses[m][k] - G.outras_despesas.meses[m][k]),
   };
   // margem histórica (realizado na janela) — referência para o % de gastos das propostas
-  const recReal = meses.filter(m => !ehFuturo(m)).reduce((a, m) => a + (G.receitas.meses[m].real - (linhas.crm_receita?.real?.[m] || 0)), 0);
-  const cusReal = meses.filter(m => !ehFuturo(m)).reduce((a, m) => a + G.custos.meses[m].real + G.despesas.meses[m].real - (linhas.crm_gastos?.real?.[m] || 0), 0);
+  const recReal = meses.filter(m => !ehFuturo(m)).reduce((a, m) => a + (G.receitas.meses[m].real - (linhas.crm_receita?.real?.[m] || 0) - (linhas.novo_receita?.real?.[m] || 0)), 0);
+  const cusReal = meses.filter(m => !ehFuturo(m)).reduce((a, m) => a + G.impostos.meses[m].real + G.custos.meses[m].real + G.despesas.meses[m].real - (linhas.crm_gastos?.real?.[m] || 0) - (linhas.imposto_prov?.real?.[m] || 0), 0);
   out.custo_historico_pct = recReal > 0 ? Math.round(cusReal / recReal * 100) : null;
   return out;
 }
@@ -10007,6 +10059,43 @@ const KANBAN_LABEL = {
   aguardando_pagamento:  { label: 'Aguardando Pagamento', cor: '#3b82f6' },
   concluido:             { label: 'Concluído',            cor: '#22d3a3' },
 };
+
+// ═══ v3.694 · LINHA DO TEMPO DE PROJETOS E MARCOS (gráfico de Gantt financeiro) ═══
+// Cada projeto com os seus marcos posicionados no mês, com valor, do primeiro ao último marco. Só leitura.
+// situação do marco: pago · faturado (tem nota, sem pagamento) · atrasado (entrega vencida, sem nota) · andamento (liberação/termo) · previsto
+export function _ltSituacao(m, hoje) {
+  if (m.data_pagamento) return 'pago';
+  if (m.nota_fiscal || ['nf_emitida', 'aguardando_pagamento'].includes(m.status_kanban)) return 'faturado';
+  if (m.status_kanban === 'concluido') return 'pago';
+  if (m.data_entrega && m.data_entrega < hoje && ['aguardando_entrega', 'liberacao_gp'].includes(m.status_kanban || 'aguardando_entrega')) return 'atrasado';
+  if (['aprovado_gp', 'elaborando_termo', 'termo_pronto', 'aguardando_cliente'].includes(m.status_kanban)) return 'andamento';
+  return 'previsto';
+}
+export function _ltMontar(rows, hoje) {
+  const dia = v => v ? String(v instanceof Date ? v.toISOString() : v).substring(0, 10) : null, P = new Map();
+  for (const r of rows || []) {
+    if (!P.has(r.projeto_id)) P.set(r.projeto_id, { id: r.projeto_id, nome: r.projeto_nome, cliente: r.projeto_cliente || '', status: r.projeto_status || 'ativo', gerente: r.gerente_projeto_nome || '', valor_contrato: num(r.projeto_valor), marcos: [] });
+    if (!r.id) continue;
+    const m = { id: r.id, descricao: r.descricao, entrega: dia(r.data_entrega), recebimento: dia(r.previsao_receb_manual) || dia(r.data_pagamento) || dia(r.previsao_recebimento), valor: round(num(r.valor)), nota_fiscal: r.nota_fiscal || null, pago_em: dia(r.data_pagamento), etapa: r.status_kanban || 'aguardando_entrega' };
+    m.situacao = _ltSituacao({ ...m, data_pagamento: m.pago_em, data_entrega: m.entrega, status_kanban: m.etapa }, hoje);
+    P.get(r.projeto_id).marcos.push(m);
+  }
+  const projetos = [...P.values()].map(p => { const D = p.marcos.map(m => m.entrega).filter(Boolean).sort(), soma = f => round(p.marcos.filter(f).reduce((t, m) => t + m.valor, 0));
+    return { ...p, inicio: D[0] || null, fim: D[D.length - 1] || null, total_marcos: soma(() => true), recebido: soma(m => m.situacao === 'pago'), faturado: soma(m => m.situacao === 'faturado'), a_faturar: soma(m => !['pago', 'faturado'].includes(m.situacao)), atrasado: soma(m => m.situacao === 'atrasado'), sem_valor: p.marcos.filter(m => !(m.valor > 0)).length }; })
+    .filter(p => p.marcos.length).sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  const tot = k => round(projetos.reduce((t, p) => t + p[k], 0));
+  return { hoje, projetos, resumo: { projetos: projetos.length, marcos: projetos.reduce((t, p) => t + p.marcos.length, 0), total: tot('total_marcos'), recebido: tot('recebido'), faturado: tot('faturado'), a_faturar: tot('a_faturar'), atrasado: tot('atrasado'), sem_valor: projetos.reduce((t, p) => t + p.sem_valor, 0),
+    inicio: projetos.map(p => p.inicio).filter(Boolean).sort()[0] || null, fim: projetos.map(p => p.fim).filter(Boolean).sort().pop() || null } };
+}
+async function marcosLinhaTempo({ incluir_encerrados = false } = {}) {
+  const sql = await getSql();
+  const rows = await sql`SELECT m.id, m.descricao, m.data_entrega, m.valor, m.nota_fiscal, m.data_pagamento, m.status_kanban, m.previsao_recebimento, m.previsao_receb_manual,
+      p.id AS projeto_id, p.nome AS projeto_nome, p.cliente AS projeto_cliente, p.status AS projeto_status, p.valor_total AS projeto_valor, p.gerente_projeto_nome
+    FROM projetos_financeiros p LEFT JOIN projetos_marcos m ON m.projeto_id = p.id
+    WHERE ${!!incluir_encerrados} OR COALESCE(p.status, 'ativo') NOT IN ('cancelado', 'encerrado', 'inativo')
+    ORDER BY m.data_entrega ASC NULLS LAST`;
+  return _ltMontar(rows, _hojeBR());
+}
 
 // ─── CRUD Projeto ─────────────────────────────────────────────────────────
 async function projetoSave(p = {}) {
