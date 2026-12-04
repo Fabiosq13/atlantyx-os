@@ -4991,7 +4991,7 @@ body.sb-aberto #sbAba{left:222px;z-index:99991;opacity:1;}
   <div style="background:linear-gradient(135deg,rgba(156,109,255,.13),rgba(156,109,255,.03));border:1px solid rgba(156,109,255,.25);border-radius:10px;padding:14px 18px;margin-bottom:13px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
     <div style="flex:1;min-width:230px;"><div style="font-family:var(--H);font-size:15px;font-weight:700">&#128506; Mapa de Atuacao Comercial</div><div style="font-size:10.5px;color:var(--t2);margin-top:2px">Quem conhecemos e compra &middot; quem conhecemos e nao compra &middot; quem falta mapear</div></div>
     <select class="fsel" id="mp_cliente" style="font-size:11px;width:auto;min-width:200px;" onchange="carregarMapa()"><option value="">Escolha o cliente</option></select>
-    <button class="btn" style="font-size:10px;color:var(--gold);border-color:var(--gold);" onclick="navigator.clipboard.writeText(location.origin + location.pathname + '?tela=s7mapa&modo=solo').then(()=>toast('Link do mapa copiado — cole para os vendedores','success'))" title="Copia um link que abre so esta tela, sem o menu">&#128279; Copiar link para vendedores</button>
+    <button class="btn" style="font-size:10px;color:var(--gold);border-color:var(--gold);" onclick="navigator.clipboard.writeText(location.origin + location.pathname + '?tela=s7mapa&modo=solo').then(()=>toast('Link do mapa copiado — cole para os vendedores','success'))" title="Copia um link que abre direto nesta tela, com o menu recolhido">&#128279; Copiar link para vendedores</button>
     <button class="btn" style="font-size:10px;" onclick="mapaNovoContato()">+ Contato</button>
     <button class="btn btn-p" style="font-size:10px;" onclick="mapaSugerirIA()" id="btnMapaIA">&#129504; Sugerir quem falta</button>
     <button class="btn" style="font-size:10px;" onclick="mapaExportar()">&#128247; Exportar</button>
@@ -7104,9 +7104,9 @@ window.addEventListener('DOMContentLoaded', () => {
       // v3.142: ?tela=s3fatkanban&termo=<id> abre direto o termo (links do e-mail do financeiro)
       const termo = q.get('termo'); if (termo && tela === 's3fatkanban') setTimeout(() => { try { abrirDetalheTermo(termo); } catch (_) {} }, 700);
       if (q.get('modo') === 'solo') {
-        const css = document.createElement('style');
-        css.textContent = '.sb,#sb,.sidebar,nav.sb{display:none!important}.main,#main,.content{margin-left:0!important;width:100%!important;max-width:100%!important}';
-        document.head.appendChild(css);
+        // v3.709: o link "solo" não some mais com o menu (o vendedor ficava preso na tela, sem conseguir abrir outra):
+        // o menu só começa RECOLHIDO e abre pela aba ☰ da borda esquerda. Quem vê o quê continua sendo o perfil.
+        document.body.classList.add('sb-fechado');
         document.body.setAttribute('data-solo', '1');
       }
     }
@@ -38035,7 +38035,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.708] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.709] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -38051,7 +38051,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.708';
+window.__ATX_BUILD_ID__ = 'ATX-v3.709';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 // v3.690: vale também depois do login (quando o perfil é aplicado) — só enquanto o usuário ainda não navegou por conta própria
 window._abrirCasa = () => { try { if (window._casaFeita || !/^#?$/.test(location.hash) || !document.getElementById('page-dash')?.classList.contains('active')) return; if (typeof _navHist !== 'undefined' && _navHist.length) return; const d = window._telaCasa ? window._telaCasa() : 's0assuntos'; if (d !== 'dash') { nav(d, document.querySelector('.sbi[onclick*="\'' + d + '\'"]')); if (document.getElementById('page-' + d)?.classList.contains('active')) { window._casaFeita = true; try { _navHist.length = 0; } catch (_) {} } } } catch (_) {} };
