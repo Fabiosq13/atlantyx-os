@@ -86,6 +86,7 @@
       return `<div class="fl-fe" title="${esc(e.dica)}">${cv != null ? `<span class="cv">${cv}%↓</span>` : ''}<div style="font-size:9.5px;color:var(--t3);">${e.icone} ${esc(e.nome)}</div><b>${p.n || 0}</b>${p.atrasados ? ` <span style="font-size:9.5px;color:var(--red);">⏱${p.atrasados}</span>` : ''}${p.mediana_dias != null ? `<div style="font-size:9px;color:var(--t3);">~${p.mediana_dias}d · limite ${e.sla ?? '—'}d</div>` : ''}</div>`; }).join('')}</div>
     <div class="fl-bar">
       <div class="seg" style="margin:0;"><button class="${vista === 'kanban' ? 'on' : ''}" onclick="FLORESTA.vista('kanban')">▦ Kanban</button><button class="${vista === 'floresta' ? 'on' : ''}" onclick="FLORESTA.vista('floresta')">🌳 Floresta</button><button class="${vista === 'lista' ? 'on' : ''}" onclick="FLORESTA.vista('lista')">☰ Lista</button></div>
+      ${faixaFQ()}
       <input class="fi" style="width:200px;display:inline-block;" placeholder="Buscar nome, empresa, cargo…" value="${esc(filtro.q)}" oninput="FLORESTA.f('q',this.value)"/>
       <select class="fsel" style="width:auto;display:inline-block;" onchange="FLORESTA.f('tipo',this.value)"><option value="">Contatos + negócios</option><option value="contato" ${filtro.tipo === 'contato' ? 'selected' : ''}>Só contatos sem negócio</option><option value="negocio" ${filtro.tipo === 'negocio' ? 'selected' : ''}>Só negócios</option></select>
       ${(() => { const tags = [...new Set((D.cards || []).flatMap(c => String(c.abordagem || '').split(', ').filter(Boolean)))].sort(); return tags.length || D.props_ia?.abordagem ? `<select class="fsel" style="width:auto;display:inline-block;" onchange="FLORESTA.f('abordagem',this.value)"><option value="">Toda abordagem</option><option value="__sem" ${filtro.abordagem === '__sem' ? 'selected' : ''}>Sem tag de abordagem</option>${tags.map(t => `<option ${filtro.abordagem === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''; })()}
@@ -105,7 +106,6 @@
       <button class="btn" style="font-size:10.5px;background:#16a34a;color:#fff;border-color:#16a34a;" onclick="FLORESTA.novo()">➕ Novo lead / negócio</button>
       <button class="btn" style="font-size:10.5px;" onclick="FLORESTA.carregar(true)">↻ Atualizar</button>
     </div>
-    ${faixaFQ()}
     <div id="flSelBar">${selBar()}</div>
     ${(D.avisos || []).map(a => `<div style="font-size:10.5px;color:var(--gold);margin-bottom:6px;">⚠ ${esc(a)}</div>`).join('')}
     <div class="fl-wrap"><div>${vista === 'kanban' ? kanban(L) : vista === 'floresta' ? forest(L) : lista(L)}</div>${lado()}</div>
@@ -117,11 +117,11 @@
     const cont = a => [1, 2, 3].map(n => { const k = a.filter(c => c.nivel === n).length; return k ? `<span class="fl-chip" style="background:${NIVCOR[n]};color:#fff;">N${n}: ${k}</span>` : ''; }).join(' ') + (a.some(c => c.nivel == null) ? ` <span class="fl-chip">sem nível: ${a.filter(c => c.nivel == null).length}</span>` : '');
     // v3.700: as duas faixas de texto saíram — fica só o interruptor da automação (liga/desliga a entrada automática na fila e o mover parados). Os botões manuais foram para ⚙ Configuração.
     const on = !!F.fq_ativo, cor = on ? '#16a34a' : '#7a7c9e';
-    return `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:12px;">
-      <button onclick="FLORESTA.automacao(${on ? 'false' : 'true'})" role="switch" aria-checked="${on}" title="${on ? 'Desligar' : 'Ligar'} a automação do funil" style="display:inline-flex;align-items:center;gap:9px;border:1px solid ${cor};background:${cor}1f;color:var(--t1);border-radius:999px;padding:5px 14px 5px 6px;cursor:pointer;font-size:12px;font-weight:700;">
+    return `<span style="display:inline-flex;gap:8px;align-items:center;white-space:nowrap;">
+      <button onclick="FLORESTA.automacao(${on ? 'false' : 'true'})" role="switch" aria-checked="${on}" title="${on ? 'Desligar' : 'Ligar'} a automação do funil" style="display:inline-flex;align-items:center;gap:9px;border:1px solid ${cor};background:${cor}1f;color:var(--t1);border-radius:999px;padding:3px 12px 3px 4px;cursor:pointer;font-size:11.5px;font-weight:700;">
         <span style="width:38px;height:22px;border-radius:999px;background:${cor};position:relative;display:inline-block;"><span style="position:absolute;top:2px;${on ? 'right' : 'left'}:2px;width:18px;height:18px;border-radius:50%;background:#fff;"></span></span>
         Automação ${on ? 'ligada' : 'desligada'}</button>
-      <span style="color:var(--t3);font-size:11px;">${fila.length} na fila${par.length ? ' · ' + par.length + ' parado(s)' : ''}</span></div>`;
+      <span style="color:var(--t3);font-size:10.5px;" title="Leads no Frio qualificado aguardando liberação${par.length ? ' · qualificados parados' : ''}">${fila.length} na fila${par.length ? ' · ' + par.length + ' parado(s)' : ''}</span></span>`;
   }
   async function automacao(ligar) {
     if (!confirm(ligar ? 'Ligar a automação? Os leads frios prontos entram sozinhos na fila, a IARA aborda até o limite do dia e os qualificados parados são movidos.' : 'Desligar a automação? Nada mais anda sozinho no funil; só o que você mover.')) return;
