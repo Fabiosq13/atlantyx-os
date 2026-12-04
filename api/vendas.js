@@ -66,6 +66,13 @@ async function processarRespostasEmail() {
   return { ok: true, caixa: cx.user, lidos: cxa.msgs.length, novas: out.length, respostas: out };
 }
 // v3.670: limite efetivo de hoje por funil e canal (grade + ajuste automático). Lê as ligações da IARA de voz e o limite de e-mail do Time de Vendas
+// v3.696: credencial e servidor de LEITURA da caixa de vendas (mesma regra da leitura das respostas); a busca é só do administrador
+async function _caixaImap(req) {
+  if (req?.sessao && !req.sessao.admin) throw Object.assign(new Error('A busca na caixa de e-mail é só para o administrador.'), { status: 403 });
+  const cx = (await import('../lib/floresta-email.js')).caixaVendas(); if (!cx.ok) throw Object.assign(new Error(cx.erro), { status: 400 });
+  const dom = cx.user.split('@')[1] || '', host = process.env.EMAIL_VENDAS_IMAP_HOST || (cx.origem === 'EMAIL_IMAP_USER' && process.env.EMAIL_IMAP_HOST) || (/gmail\.com$/i.test(dom) ? 'imap.gmail.com' : 'mail.' + dom);
+  return { user: cx.user, pass: cx.pass, host, port: parseInt(process.env.EMAIL_VENDAS_IMAP_PORT || '993', 10), relaxado: process.env.EMAIL_SMTP_TLS_RELAXADO === '1' };
+}
 async function _limitesHoje() { let lig = []; try { lig = await voz().ligacoesLista(); } catch (_) {} let emailBase = 20; try { emailBase = (await TV.lerCfg(_kvTV())).limites.envio_dia; } catch (_) {} let emails = []; try { const c21 = Date.now() - 21 * 864e5; emails = (await TV.lerFila(_kvTV())).filter(x => x.enviado_via === 'sistema' && Date.parse(x.enviado_em) >= c21).map(x => ({ funil: x.funil === 'wx' ? 'wx' : 'padrao', respondeu: !!x.resposta, devolvido: !!x.devolvido })); } catch (_) {} return floresta().limitesHoje({ ligacoes: lig, emailBase, emails }); }
 const _limiteEmailFunil = async funil => { try { const LH = await _limitesHoje(); return LH.ativo ? LH.funis[funil === 'wx' ? 'wx' : 'padrao'].email.efetivo : null; } catch (_) { return null; } };
 // v3.655: pesquisa da empresa do lead na web (domínio do e-mail + nome), para o e-mail sob medida. Guarda 30 dias por domínio/empresa.
@@ -1092,6 +1099,9 @@ async function handler(req, res) {
     floresta_limites: () => _limitesHoje(),   // v3.670
     floresta_resultado: async () => { let lig = []; try { lig = await voz().ligacoesLista(); } catch (_) {} let emails = []; try { const c21 = Date.now() - 21 * 864e5; emails = (await TV.lerFila(_kvTV())).filter(x => x.enviado_via === 'sistema' && Date.parse(x.enviado_em) >= c21).map(x => ({ funil: x.funil === 'wx' ? 'wx' : 'padrao', respondeu: !!x.resposta, devolvido: !!x.devolvido })); } catch (_) {} return floresta().resultado({ ligacoes: lig, emails }); },   // v3.695: painel do Dashboard
     time_respostas_email: () => processarRespostasEmail(),   // v3.671
+    // v3.696: busca por texto na caixa contato@ (HostGator, IMAP) — só leitura, só administrador
+    caixa_buscar: async () => { const cx = await _caixaImap(req), FR = await import('../lib/floresta-respostas.js'); const r = await (async () => { try { return await FR.buscarNaCaixa({ ...cx, texto: payload.texto, dias: Math.max(0, Math.min(3650, parseInt(payload.dias ?? 365) || 0)) }); } catch (e) { if (e.status) throw e; throw Object.assign(new Error('Não consegui ler a caixa ' + cx.user + ' (' + cx.host + '): ' + String(e.responseText || e.message || e).slice(0, 180)), { status: 502 }); } })(); return r; },
+    caixa_ler: async () => { const cx = await _caixaImap(req), FR = await import('../lib/floresta-respostas.js'); try { return { mensagem: await FR.lerMensagemCaixa({ ...cx, pasta: String(payload.pasta || ''), uid: payload.uid }) }; } catch (e) { if (e.status) throw e; throw Object.assign(new Error('Não consegui abrir a mensagem: ' + String(e.responseText || e.message || e).slice(0, 180)), { status: 502 }); } },
     floresta_nivel: () => floresta().nivelSalvar(payload, req.sessao?.login),                 // v3.531: nível do lead (calcula ou define)
     floresta_briefing_salvar: () => floresta().briefingSalvar(payload, req.sessao?.login),    // gancho público + fonte (link) / linha de setor
     floresta_qualificacao_ler: () => floresta().qualificacaoLer(payload),                     // aba Qualificação do card
