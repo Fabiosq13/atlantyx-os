@@ -343,7 +343,7 @@ async function patrocinadoStatus(req) {
   return out;
 }
 // v3.336: a oferta do anúncio pago é SEMPRE a da página de captura — o texto não pode prometer outra coisa (reunião/agenda)
-const OFERTA_LP = 'Mapa de Oportunidades com IA da sua empresa: grátis, sem reunião, entregue no WhatsApp em até 1 dia útil — 3 oportunidades concretas em dados, indicadores e automação, priorizadas por impacto e esforço, preparadas pelos especialistas da Atlantyx';
+const OFERTA_LP = 'Mapa de Oportunidades com IA da sua empresa: grátis, sem reunião, entregue por e-mail e WhatsApp em até 1 dia útil — 3 oportunidades concretas em dados, indicadores e automação, priorizadas por impacto e esforço, preparadas pelos especialistas da Atlantyx';
 // v3.343: MANCHETE DA ARTE = DOR + URGÊNCIA → SOLUÇÃO (a oferta da página). Antes era a pergunta-gancho ("Por que diretores…
 // estão trocando…?"), que fala de tendência e não da dor nem do que a pessoa ganha ao clicar.
 const ARTE_REGRA = () => { const hoje = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: 'long', year: 'numeric' }).format(new Date()), ano = +new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric' }).format(new Date());
@@ -367,7 +367,7 @@ TEXTO PRINCIPAL, em blocos separados por UMA linha em branco:
 2) "Simples: " + a resposta em 1 frase (o que a Atlantyx resolve)
 3) Três linhas, cada uma começando com "✅ " e no máximo 55 caracteres (dor eliminada: "Chega de…", "Fim de…", "Adeus a…")
 4) Um parágrafo de 1–2 frases com o ganho concreto para quem decide (tempo, custo, risco, controle) — termine com a palavra mais importante EM MAIÚSCULAS se fizer sentido
-5) Chamada final: "Clique em Saiba mais e receba grátis no seu WhatsApp o Mapa de Oportunidades com IA da sua empresa — sem reunião."
+5) Chamada final: "Clique em Saiba mais e receba grátis, por e-mail e WhatsApp, o Mapa de Oportunidades com IA da sua empresa — sem reunião."
 ${ARTE_REGRA()}
 Devolva JSON: {"texto":"texto principal completo no padrão acima, com quebras de linha \\n","titulo":"título curto, até 40 caracteres","descricao":"linha de apoio, até 30 caracteres","manchete":"**DOR COM URGÊNCIA**? **OFERTA**","beneficios":["…","…","…","…"],"prompt_imagem":"cena quadrada 1:1 em inglês, 35-55 palavras, sem texto, profissional, tons escuros com ciano e verde"}`;
   const j = JSON.parse(await _claudeAuto(sys, usr, 1100));
@@ -652,11 +652,13 @@ async function patrocinadoAlinharTexto({ id, aplicar = true } = {}) {
 // da oferta da campanha (captura.html com título/subtítulo da oferta e UTM da rede). A IA escolhe o layout que conta o post e
 // evita repetir os 3 últimos. Sem IA → layout "pergunta" com a 1ª frase do post.
 const _KV_OFERTA = 'mkt:oferta_campanha', _KV_ARTE_ULT = 'mkt:arte:ultimos';
-async function ofertaAtual() { const o = (await _kvMc(_KV_OFERTA).catch(() => null)) || {}; return { texto: o.texto || '', titulo: o.titulo || '', sub: o.sub || '', em: o.em || null }; }
+// v3.717: o Mapa é entregue por E-MAIL e WhatsApp — textos antigos que diziam só "no WhatsApp" são corrigidos na leitura
+const _canalOferta = t => { const x = String(t || ''); return /e-?mail/i.test(x) ? x : x.replace(/(?:direto )?no (?:seu )?WhatsApp/gi, 'por e-mail e WhatsApp'); };
+async function ofertaAtual() { const o = (await _kvMc(_KV_OFERTA).catch(() => null)) || {}; return { texto: _canalOferta(o.texto || ''), titulo: o.titulo || '', sub: _canalOferta(o.sub || ''), em: o.em || null }; }
 async function ofertaSalvar({ texto = '' } = {}) {
   const t = String(texto || '').trim().substring(0, 400); if (!t) { await _kvMc(_KV_OFERTA, { texto: '', em: new Date().toISOString() }); return { ok: true, limpa: true }; }
   let titulo = t.substring(0, 60), sub = '';
-  try { const j = JSON.parse(String(await _claudeAuto('Você resume ofertas B2B em título de página de captura. Responde só JSON.', `OFERTA: ${t}\nDevolva {"titulo":"até 55 caracteres, o que a pessoa ganha (ex.: Mapa de Oportunidades com IA, grátis)","sub":"até 60 caracteres, como/quando recebe (ex.: no seu WhatsApp em 1 dia útil, sem reunião)"}`, 200)).replace(/```json|```/g, '').trim());
+  try { const j = JSON.parse(String(await _claudeAuto('Você resume ofertas B2B em título de página de captura. Responde só JSON.', `OFERTA: ${t}\nDevolva {"titulo":"até 55 caracteres, o que a pessoa ganha (ex.: Mapa de Oportunidades com IA, grátis)","sub":"até 60 caracteres, como/quando recebe (ex.: por e-mail e WhatsApp em 1 dia útil)"}`, 200)).replace(/```json|```/g, '').trim());
     titulo = String(j.titulo || titulo).substring(0, 60); sub = String(j.sub || '').substring(0, 70); } catch (_) {}
   const o = { texto: t, titulo, sub, em: new Date().toISOString() }; await _kvMc(_KV_OFERTA, o); return { ok: true, ...o };
 }
@@ -673,7 +675,7 @@ Escreva a FALA do Fabio para a câmera, em 1ª pessoa, 110 a 150 palavras (40–
 Frases curtas, fáceis de falar. Sem jargão técnico.
 Devolva JSON: {"fala":"texto da fala com quebras de linha entre as frases","legenda":"legenda do post (60–120 palavras, 1ª pessoa, termina com 'Comente QUERO que eu te mando o link' e, na linha seguinte, 'Ou use o link no primeiro comentário.')","oferta_titulo":"a oferta em até 48 caracteres","oferta_sub":"como/quando recebe, até 55 caracteres","gancho_tela":"frase do gancho para a tela, até 60 caracteres"}`;
   const j = JSON.parse(String(await _claudeAuto(sys, usr, 1100)).replace(/```json|```/g, '').trim());
-  const of_t = String(j.oferta_titulo || OF.titulo || 'Mapa de Oportunidades com IA, grátis').substring(0, 60), of_s = String(j.oferta_sub || OF.sub || 'no seu WhatsApp em 1 dia útil').substring(0, 70);
+  const of_t = String(j.oferta_titulo || OF.titulo || 'Mapa de Oportunidades com IA, grátis').substring(0, 60), of_s = _canalOferta(String(j.oferta_sub || OF.sub || 'por e-mail e WhatsApp em 1 dia útil')).substring(0, 70);
   const cam = 'video-' + new Date().toISOString().slice(0, 10);
   return { fala: String(j.fala || ''), legenda: String(j.legenda || ''), gancho_tela: String(j.gancho_tela || '').substring(0, 70), oferta_titulo: of_t, oferta_sub: of_s,
     url_qr: lpUrl({ rede: 'video', campanha: cam, curto: true }), link_comentario: lpUrl({ titulo: OF.titulo || of_t, sub: OF.sub || of_s, rede: 'linkedin', campanha: cam }) };
@@ -702,11 +704,11 @@ Escolha o LAYOUT que melhor conta ESTE post (evite repetir: ${ult.join(', ') || 
 - celular: {"titulo":"até 70, o que a pessoa recebe","itens":["3 benefícios, até 28 car."],"conversa":["4 mensagens curtas de WhatsApp alternando cliente/Atlantyx, até 60 car. cada"]}
 - passos: {"titulo":"até 70","apoio":"até 90 (opcional)","itens":["3 passos, até 32 car."]}
 Regras: marque com **asteriscos duplos** 1 a 3 trechos do título/citação (a dor e o ganho). Português do Brasil, linguagem de negócio, sem termo técnico (ETL, pipeline, dashboard, BI), sem cliente, sem número de resultado inventado.
-Devolva JSON: {"layout":"…", …campos do layout…, "tag":"tema em 2 a 3 palavras", "oferta_titulo":"a oferta em até 50 car. com **destaque**", "oferta_sub":"como/quando recebe, até 55 car."}`;
+Devolva JSON: {"layout":"…", …campos do layout…, "tag":"tema em 2 a 3 palavras", "oferta_titulo":"a oferta em até 50 car. com **destaque**", "oferta_sub":"como/quando recebe, até 55 car. — a entrega é por e-mail e WhatsApp em 1 dia útil"}`;
     d = JSON.parse(String(await _claudeAuto(sys, usr, 700)).replace(/```json|```/g, '').trim()); } catch (e) { console.warn('[arte organica] IA:', e.message); }
   if (!d || !d.layout) d = { layout: 'pergunta', titulo: '**' + String(titulo || String(texto).split(/\n|[.!?]\s/)[0] || 'Sua empresa decide com o número certo?').replace(/\*/g, '').substring(0, 80) + '**', tag: 'Dados e decisão' };
   if (!d.oferta_titulo) d.oferta_titulo = OF.titulo ? '**' + OF.titulo + '**' : '**Mapa de Oportunidades com IA**, grátis';
-  if (!d.oferta_sub) d.oferta_sub = OF.sub || 'no seu WhatsApp em 1 dia útil, sem reunião';
+  d.oferta_sub = _canalOferta(d.oferta_sub || OF.sub || 'por e-mail e WhatsApp em 1 dia útil').substring(0, 60);
   const url_qr = lpUrl({ rede, campanha, curto: true });
   const r = await fetch(base + '/api/media', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'arte_organica', payload: { dados: d, url_qr, variacao: variacao == null ? Math.floor(Math.random() * 1000) : variacao, origem: 'arte-organica' } }) });
   const m = await r.json().catch(() => ({})); if (!r.ok || !m.success || !m.url) throw new Error(m.error || 'arte não montada (HTTP ' + r.status + ')');
@@ -1242,7 +1244,7 @@ function alinharOfertaTexto(txt) {
     .replace(/🔗\s*Link na bio\s*→\s*agende uma conversa com a nossa equipe\.?/gi, () => { n++; return CTA_MAPA_BIO; })
     .replace(/🎁\s*Agende uma conversa gratuita com a Atlantyx:?/gi, () => { n++; return CTA_MAPA; })
     .replace(/👉\s*Agende (?:uma|sua) conversa:?/gi, () => { n++; return '👉 Receba grátis seu Mapa de Oportunidades com IA:'; })
-    .replace(/Clique em Saiba mais e agende uma conversa gratuita com um especialista\.?/gi, () => { n++; return 'Clique em Saiba mais e receba grátis no seu WhatsApp o Mapa de Oportunidades com IA da sua empresa — sem reunião.'; })
+    .replace(/Clique em Saiba mais e agende uma conversa gratuita com um especialista\.?/gi, () => { n++; return 'Clique em Saiba mais e receba grátis, por e-mail e WhatsApp, o Mapa de Oportunidades com IA da sua empresa — sem reunião.'; })
     .replace(/agende (?:uma|sua) conversa(?: gratuita)?(?: com (?:um especialista|a nossa equipe|a Atlantyx|um dos nossos especialistas))?/gi, m => { n++; return (/^A/.test(m) ? 'R' : 'r') + 'eceba grátis o Mapa de Oportunidades com IA da sua empresa'; })
     .replace(/(?:uma )?conversa gratuita com (?:um )?especialista(?:s)?(?: da Atlantyx)?/gi, () => { n++; return 'o Mapa de Oportunidades com IA, grátis e sem reunião'; });
   return { texto: t, n };
@@ -2120,20 +2122,17 @@ REGRAS:
 - Entre 60 e 130 palavras. Primeira linha precisa parar o scroll — sem "Você sabia que".
 - Uma ideia só por post, concreta: uma situação que o executivo reconhece no dia a dia dele.
 - PROIBIDO inventar: nada de "um banco grande fez…", "um COO de siderurgia descobriu…", "340 leads", "12% convertidos", "caiu 2%" — nenhum cliente, caso, percentual, valor ou resultado que não tenha sido informado. Fale da situação em geral ("é comum que…", "em muitas empresas…") ou em forma de pergunta.
-- EMOJIS: use de 2 a 4, com função (abrir a primeira linha, marcar os pontos, apontar a chamada final com 👉). Nunca em sequência nem como enfeite.
+- EMOJIS: use de 2 a 4, com função (abrir a primeira linha e marcar os pontos com ✅). Nunca em sequência nem como enfeite.
 - Formato que se lê no celular: frases curtas, uma linha em branco entre os blocos, no máximo 3 linhas por bloco.
 - Sem hashtag genérica, sem "revolucionar", "transformar digitalmente", "game changer".
-- CHAMADA PARA AÇÃO (obrigatória, última linha de TODO post): comece com 👉 e diga o que a pessoa ganha e como pedir — a oferta é: ${_ofCamp}. Ex.: "👉 Quer ver onde a IA dá retorno na sua empresa? Peça o Mapa de Oportunidades, grátis: link no primeiro comentário ou no QR code da imagem."
-- Português do Brasil, tom de quem entende do assunto falando com um par.
-
-${_ehOferta ? `ESTE POST É DE OFERTA (1 a cada 5 posts):
-- Apresente a dor e feche com a OFERTA DA CAMPANHA: ${_ofCamp}. Diga em 1 frase o que a pessoa ganha.
-- Chamada de comentário: "Comente ${_palavra} que eu te mando o link" — e, na linha seguinte, "Ou use o link no primeiro comentário."
-- Não escreva a URL no texto — o sistema coloca o link no comentário.`
-: `ESTE POST É DE CONTEÚDO (4 a cada 5 posts — é o que faz a página ganhar seguidores e alcance):
-- Entregue valor de verdade: uma opinião forte, um aprendizado de projeto (sem citar cliente), um erro comum e como evitar, um bastidor.
-- O corpo não vende: a venda fica só na chamada da última linha.
-- Antes da chamada, faça UMA pergunta específica que um diretor responde com a experiência dele (ex.: "Na sua empresa, o fechamento sai antes ou depois do dia 10?") — nunca "o que você acha?".`}
+- ESTRUTURA (nesta ordem):
+  1) Gancho na 1ª linha, com 1 emoji: uma pergunta ou afirmação de até 14 palavras que nomeia a dor de quem decide naquele setor.
+  2) O custo de não resolver, em até 2 frases: dinheiro, risco ou prazo — o que acontece na reunião de diretoria por causa disso.
+  3) O que muda quando o dado chega certo e na hora: 3 pontos curtos, um por linha, cada um começando com ✅.
+  4) UMA pergunta específica que um diretor responde com a experiência dele (ex.: "Na sua empresa, o fechamento sai antes ou depois do dia 10?") — nunca "o que você acha?".
+- Frases diretas, verbo no presente. Proibido frase vazia ou de efeito ("quem sabe está à frente", "o futuro é agora", "não fique para trás").
+- NÃO escreva chamada para ação, link, "comente X", "link na bio" nem "link no comentário": o sistema acrescenta a chamada final sozinho.
+${_ehOferta ? `- Este post é de OFERTA: o ponto 3 mostra o que a pessoa recebe na oferta da campanha (${_ofCamp}), ainda sem link.` : '- Este post é de CONTEÚDO: entregue valor de verdade — uma opinião forte, um erro comum e como evitar, um bastidor de projeto (sem citar cliente).'}
 
 IMAGEM — escreva também, EM INGLÊS, a descrição de UMA cena fotográfica que ilustre ESTE post especificamente.
 Deve ser concreta e do mundo corporativo real: salas de controle de energia, subestações, turbinas eólicas, data centers,
@@ -2162,7 +2161,7 @@ Evite repetir o mesmo ângulo de outros posts da semana.${trilha ? '\n' + briefi
         utm_campaign: `${trilha ? 'alv-' + trilha.id + '_' : ''}${slot.data}_${slot.hora.replace(':', '')}`, utm_content: (j.angulo || '').substring(0, 40).replace(/\s+/g, '-').toLowerCase() });
       j.link = `${base}/captura.html?${utm.toString()}`;
       j.comentario = `${j.oferta ? j.oferta.charAt(0).toUpperCase() + j.oferta.slice(1) + ' → ' : ''}${j.link}`;
-      if (!j.oferta) j.oferta = 'Mapa de Oportunidades com IA, grátis'; j.comentario = `${j.oferta.charAt(0).toUpperCase() + j.oferta.slice(1)} → ${j.link}`;   // v3.716: TODO post leva a chamada e o link (pedido do fundador); antes só 1 a cada 5
+      if (!j.oferta) j.oferta = 'Mapa de Oportunidades com IA, grátis'; j.comentario = `${j.oferta.charAt(0).toUpperCase() + j.oferta.slice(1)} → ${lpUrl({ rede: 'linkedin', campanha: `${slot.data}_${slot.hora.replace(':', '')}`, curto: true })}`;   // v3.717: link CURTO também no 1º comentário (o comprido, cheio de códigos, quebrava a linha)   // v3.716: TODO post leva a chamada e o link (pedido do fundador); antes só 1 a cada 5
       // v2.30: cada rede tem o seu caminho para o link.
       //  LinkedIn  → link no 1º comentário (preserva alcance)
       //  Instagram → link no texto NÃO é clicável; o caminho é "link na bio" + o link visível
@@ -2171,13 +2170,16 @@ Evite repetir o mesmo ângulo de outros posts da semana.${trilha ? '\n' + briefi
       const temIg = redesAlvo.some(r => /instagram/i.test(r));
       const temFb = redesAlvo.some(r => /facebook/i.test(r));
       const temLi = redesAlvo.some(r => /linkedin/i.test(r));
-      if (temIg) {
+      // v3.717: UMA chamada padrão no fim de todo post (antes saíam duas, uma delas com o endereço comprido e cheio de códigos)
+      j.texto = String(j.texto).replace(/\n*👉[^\n]*$/g, '').replace(/o link est[áa] no primeiro coment[áa]rio\.?/i, '').replace(/\n*Comente [A-ZÇÃÓ]+ que[^\n]*/g, '').trim()
+        + `\n\n👉 Receba grátis o Mapa de Oportunidades com IA da sua empresa, por e-mail e WhatsApp: ${lpUrl({ rede: 'social', campanha: `${slot.data}_${slot.hora.replace(':', '')}`, curto: true }).replace(/^https?:\/\//, '')}`;
+      if (false && temIg) {
         const utmIg = new URLSearchParams({ ...Object.fromEntries(utm), utm_source: 'instagram' });
         j.link_instagram = `${base}/captura.html?${utmIg.toString()}`;
         j.texto = String(j.texto).replace(/o link est[áa] no primeiro coment[áa]rio\.?/i, '').trim()
           + `\n\n${cta_instagram || ('👉 ' + (j.oferta ? j.oferta.charAt(0).toUpperCase() + j.oferta.slice(1) : 'Receba grátis seu Mapa de Oportunidades com IA') + ': ' + String(j.link_instagram).replace(/^https?:\/\//, ''))}`; // v3.32: CTA configurado (sem "link na bio")
         j.link_bio = `${base}/captura.html?utm_source=instagram&utm_medium=bio`;
-      } else if (temFb && !temLi) {
+      } else if (false && temFb && !temLi) {
         j.texto = String(j.texto).replace(/o link est[áa] no primeiro coment[áa]rio\.?/i, '').trim() + `\n\n👉 ${j.link}`;
       }
 
@@ -2841,7 +2843,7 @@ async function campanhaCompleta({ forcar = false, onPasso = () => {}, ativarAnun
       const sel = pbc?.sels?.[i] || null, vtl = sel ? pbc.pb.verticais.find(v => v.id === sel.vertical_id) : null;
       const c = { ...(doDia[doDia.length ? i % doDia.length : 0] || { nome: 'Campanha ' + (i + 1), angulo: est.mudancas?.[0] || '', objetivo: 'Gerar leads do ICP' }), ...(sel ? { vertical_id: sel.vertical_id, angulo_id: sel.angulo_id } : {}) }, s = slots[i]; let camp = null;
       try { camp = (await C._salvar({ campanha: { nome: `${s.data.slice(8)}/${s.data.slice(5, 7)} ${s.hora} · ${String(c.nome).slice(0, 55)}`, objetivo: c.objetivo || 'Gerar leads do ICP e convertê-los em reuniões', inicio: s.data, fim: s.data, orcamento: 0,
-        plano: { tipo: 'proprio', objetivo: c.objetivo || 'Gerar leads qualificados do ICP', publico: vtl ? `${vtl.nome}: ${vtl.decisores.join(', ')}` : (icp.quem_compra || 'C-levels e donos de empresas médias e grandes'), oferta: 'Mapa de Oportunidades com IA (grátis, sem reunião, no WhatsApp)', dor: vtl ? vtl.dores.join('; ') : (icp.dores || []).join('; '), prova: '17 anos de mercado; clientes de energia e financeiro', mensagem: c.angulo || '', racional: [`Criada em ${hojeSP} pelo agente de marketing`, sel ? `Playbook ${pbc.pb.horizonte} v${pbc.pb.versao}: vertical ${sel.vertical_nome} × ângulo ${sel.angulo_nome}${sel.exploracao ? ' (teste)' : ''}` : '', ...(est.aprendizados || [])].filter(Boolean).join('\n') },
+        plano: { tipo: 'proprio', objetivo: c.objetivo || 'Gerar leads qualificados do ICP', publico: vtl ? `${vtl.nome}: ${vtl.decisores.join(', ')}` : (icp.quem_compra || 'C-levels e donos de empresas médias e grandes'), oferta: 'Mapa de Oportunidades com IA (grátis, sem reunião, por e-mail e WhatsApp)', dor: vtl ? vtl.dores.join('; ') : (icp.dores || []).join('; '), prova: '17 anos de mercado; clientes de energia e financeiro', mensagem: c.angulo || '', racional: [`Criada em ${hojeSP} pelo agente de marketing`, sel ? `Playbook ${pbc.pb.horizonte} v${pbc.pb.versao}: vertical ${sel.vertical_nome} × ângulo ${sel.angulo_nome}${sel.exploracao ? ' (teste)' : ''}` : '', ...(est.aprendizados || [])].filter(Boolean).join('\n') },
         metas: { leads: Number(c.meta_leads) || null, reunioes: null } } }, 'agente-marketing')).campanha; } catch (e) { passo(false, `Não consegui cadastrar a campanha das ${s.hora}: ${String(e.message).slice(0, 100)}`); }
       try { const PBL = sel ? await import('../lib/playbook.js') : null, tema = [c.angulo, sel ? PBL.briefingSelecao(pbc.pb, sel) : est.mudancas?.[0], 'Evitar: ' + ((vtl?.evitar || icp.evitar || []).join('; ') || 'conteúdo fora do ICP')].filter(Boolean).join(' · ').substring(0, 1400);
         const f = await filaEnfileirar({ slots: [s], tema, redes: ['linkedin', 'instagram', 'facebook'], apenas_rascunho: false, com_imagem: true, stories: false, avisar: false });
