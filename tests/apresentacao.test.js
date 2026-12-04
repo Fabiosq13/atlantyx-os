@@ -20,7 +20,7 @@ test('registra o que o lead abriu e monta o briefing do vendedor', async () => {
   await A.registrar(k, { tipo: 'abriu' }); await A.registrar(k, { tipo: 'secao', secao: 'oportunidades', seg: 80 }); await A.registrar(k, { tipo: 'secao', secao: 'modelos', seg: 20 }); await A.registrar(k, { tipo: 'secao', secao: 'invalida', seg: 999 });
   await A.registrar(k, { tipo: 'oportunidade', n: 2 }); await A.registrar(k, { tipo: 'tempo', seg: 130 }); await A.registrar(k, { tipo: 'cta' }); assert.equal((await A.registrar(k, { tipo: 'hack' })).ok, false);
   const r = await A.ler(k); assert.equal(r.resumo.aberturas, 1); assert.equal(r.resumo.tempo_seg, 130); assert.deepEqual(r.resumo.oportunidades_vistas, [2]); assert.equal(r.resumo.secoes[0].id, 'oportunidades');
-  assert.match(r.briefing, /Abriu a apresentação 1 vez/); assert.match(r.briefing, /As 3 oportunidades \(80 s\)/); assert.match(r.briefing, /2\. Agente analítico/); assert.match(r.briefing, /Próximo passo/);
+  assert.match(r.briefing, /Abriu a apresentação 1 vez/); assert.match(r.briefing, /As 3 oportunidades \(80 s\)/); assert.match(r.briefing, /2\. Agente analítico/); assert.match(r.briefing, /Quero conversar/); await A.registrar(k, { tipo: 'cta', n: 3 }); const r2 = await A.ler(k); assert.deepEqual(r2.resumo.quer_comecar_por, [3]); assert.match(r2.briefing, /PEDIU para começar por: 3\. Agente operacional/);
 });
 test('reunião marcada entra no envio da véspera uma única vez', async () => {
   const { A, vai } = mk('2026-12-04T13:00:00Z'); const { k } = await A.criar({ nome: 'Ana', email: 'a@exemplo.com', telefone: '21900000002', oportunidades: ops });
