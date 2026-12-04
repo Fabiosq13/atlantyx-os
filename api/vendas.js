@@ -1090,6 +1090,7 @@ async function handler(req, res) {
     floresta_mover_lote: () => floresta().moverLote(payload, req.sessao?.login),   // v3.547: arrastar vários marcados
     floresta_cfg: () => floresta().cfgSalvar(payload),
     floresta_limites: () => _limitesHoje(),   // v3.670
+    floresta_resultado: async () => { let lig = []; try { lig = await voz().ligacoesLista(); } catch (_) {} let emails = []; try { const c21 = Date.now() - 21 * 864e5; emails = (await TV.lerFila(_kvTV())).filter(x => x.enviado_via === 'sistema' && Date.parse(x.enviado_em) >= c21).map(x => ({ funil: x.funil === 'wx' ? 'wx' : 'padrao', respondeu: !!x.resposta, devolvido: !!x.devolvido })); } catch (_) {} return floresta().resultado({ ligacoes: lig, emails }); },   // v3.695: painel do Dashboard
     time_respostas_email: () => processarRespostasEmail(),   // v3.671
     floresta_nivel: () => floresta().nivelSalvar(payload, req.sessao?.login),                 // v3.531: nível do lead (calcula ou define)
     floresta_briefing_salvar: () => floresta().briefingSalvar(payload, req.sessao?.login),    // gancho público + fonte (link) / linha de setor

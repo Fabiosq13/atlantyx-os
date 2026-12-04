@@ -1861,8 +1861,10 @@ async function _espelharPessoal(body, { TOKEN, USERID, BLOGID }) {
   try { if (String(body.text || '').length > 40) { const t = String(await _claudeAuto('Você reescreve posts de LinkedIn da empresa Atlantyx para o perfil pessoal do fundador, Fabio Quintanilha (CEO). Responde só com o texto final.',
     `Reescreva em 1ª PESSOA, como o Fabio falando ("eu vejo", "nos projetos que conduzi", "na Atlantyx a gente…"), tom de quem conversa com um par; mesmo assunto, mesma pergunta ou chamada final, mesmo tamanho (±15%), mesmas quebras de linha. Não invente fato, número nem cliente. Não use hashtag.\n\nPOST:\n${String(body.text).substring(0, 2500)}`, 900)).trim();
     if (t.length > 40 && t.length <= 3000) copia.text = t; } } catch (_) {}
-  try { const r = await mc(`/v2/scheduler/posts?userId=${USERID}&blogId=${c.blog_id}`, TOKEN, 'POST', copia); return { ok: true, blog_id: c.blog_id, metricool_id: r?.data?.id || r?.id || null }; }
-  catch (e) { console.warn('[metricool] LinkedIn pessoal:', e.message); return { ok: false, blog_id: c.blog_id, erro: String(e.message).substring(0, 200) }; }
+  // v3.695: cada espelhamento no perfil pessoal fica registrado (deu certo ou falhou), para o relatório diário do agente dizer se está publicando nos dois
+  const reg = async o => { try { const L = (await _kvMc('mkt:linkedin_pessoal_log').catch(() => null)) || []; L.push({ em: new Date().toISOString(), quando: body.publicationDate?.dateTime || null, ...o }); await _kvMc('mkt:linkedin_pessoal_log', L.slice(-80)); } catch (_) {} };
+  try { const r = await mc(`/v2/scheduler/posts?userId=${USERID}&blogId=${c.blog_id}`, TOKEN, 'POST', copia); await reg({ ok: true }); return { ok: true, blog_id: c.blog_id, metricool_id: r?.data?.id || r?.id || null }; }
+  catch (e) { console.warn('[metricool] LinkedIn pessoal:', e.message); await reg({ ok: false, erro: String(e.message).substring(0, 160) }); return { ok: false, blog_id: c.blog_id, erro: String(e.message).substring(0, 200) }; }
 }
 async function liPessoalObter() {
   const TOKEN = process.env.METRICOOL_USER_TOKEN, USERID = process.env.METRICOOL_USER_ID; const cfg = await _liPessoalCfg();
@@ -2750,6 +2752,12 @@ async function campanhaCompleta({ forcar = false, onPasso = () => {}, ativarAnun
       R.problemas = _problemasFuturos(futuros);
       passo(true, R.problemas.length ? `Conferi cada post futuro: ${R.problemas.length} problema(s) achado(s)` : 'Conferi cada post futuro: nenhum problema');
     }
+    // v3.695: LinkedIn — o post da página da empresa está indo também para o perfil pessoal do fundador?
+    try { const lp = await _liPessoalCfg(), LG = ((await _kvMc('mkt:linkedin_pessoal_log').catch(() => null)) || []).filter(x => x.em >= _addDias(hojeSP, -7)), okN = LG.filter(x => x.ok).length, er = LG.filter(x => !x.ok);
+      R.linkedin_pessoal = { configurado: !!(lp.blog_id && lp.ativo), ok_7d: okN, erro_7d: er.length };
+      if (!lp.blog_id || !lp.ativo) passo(false, 'LinkedIn: publicando SÓ na página da Atlantyx. O perfil pessoal não está ligado (Marketing → LinkedIn pessoal).');
+      else if (!LG.length) passo(true, 'LinkedIn: página da Atlantyx + perfil pessoal ligados; nenhum post espelhado registrado nos últimos 7 dias (o registro começou em 03/12/2026)');
+      else passo(!er.length, `LinkedIn: página da Atlantyx + perfil pessoal — ${okN} post(s) espelhado(s) no pessoal em 7 dias` + (er.length ? `; ${er.length} falharam (${String(er[er.length - 1].erro || '').slice(0, 80)})` : '')); } catch (_) {}
     // 3) concorrência + ICP (1x por semana)
     let conc = memo.concorrencia_texto || '', renovou = false;
     if (!memo.concorrencia_em || memo.concorrencia_em < _addDias(hojeSP, -6)) {
