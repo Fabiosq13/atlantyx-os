@@ -109,6 +109,17 @@
     </div>
   </section>
 
+  <section data-s="autoridade" id="secAut" hidden>
+    <div class="duas">
+      <h2 id="autTitulo">Experiência que dá segurança</h2>
+      <div>
+        <p class="lead" id="autTexto"></p>
+        <ul class="lista" id="autClientes" style="margin-top:22px"></ul>
+        <p id="autSeguro" hidden style="margin-top:22px"><b>Seguro de erros e omissões em cada projeto.</b> O seu investimento fica protegido do início ao fim.</p>
+      </div>
+    </div>
+  </section>
+
   <section data-s="fazemos">
     <div class="duas">
       <h2>O que fazemos</h2>
@@ -198,6 +209,12 @@
         [['Ponto de atenção', o.atencao], ['Como ajuda', o.ajuda]].forEach(function (p) { if (!p[1]) return; var dt = document.createElement('dt'), dd = document.createElement('dd'); txt(dt, p[0]); txt(dd, p[1]); dl.appendChild(dt); dl.appendChild(dd); });
         det.appendChild(dl); det.addEventListener('toggle', function () { if (det.open && pronto) ev({ tipo: 'oportunidade', n: i + 1 }); });   // só conta o que a pessoa abriu, não a 1ª que já vem aberta
         $('ops').appendChild(det); }); }
+    var au = a.autoridade || {}, cl = au.clientes || [];
+    if (au.anos || cl.length || au.seguro) { $('secAut').hidden = false;
+      if (au.anos) txt($('autTitulo'), au.anos + ' anos transformando dados em decisão');
+      txt($('autTexto'), (au.anos ? 'Há ' + au.anos + ' anos a Atlantyx entrega projetos de dados e inteligência artificial para empresas médias e grandes.' : 'A Atlantyx entrega projetos de dados e inteligência artificial para empresas médias e grandes.') + (cl.length ? ' Alguns dos clientes que confiam no nosso trabalho:' : ''));
+      cl.forEach(function (c) { var li = document.createElement('li'), b = document.createElement('b'), sp = document.createElement('span'); txt(b, c.nome + (c.setor ? ' · ' + c.setor : '')); txt(sp, c.texto || ''); li.appendChild(b); li.appendChild(sp); $('autClientes').appendChild(li); });
+      if (au.seguro) $('autSeguro').hidden = false; }
     if (a.reuniao) { var dt = new Date(a.reuniao.length <= 16 ? a.reuniao + ':00' : a.reuniao); if (!isNaN(dt)) { $('quando').hidden = false; txt($('quando'), 'Nossa reunião: ' + dt.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }) + ', às ' + dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '.'); } }
     if (a.vendedor) txt($('proxTexto'), a.vendedor.split(' ')[0] + ' vai mostrar por onde começar, pela oportunidade de maior retorno para ' + (a.empresa ? 'a ' + a.empresa : 'a sua empresa') + '.');
     if (a.whatsapp) { var w = $('btWhats'); w.hidden = false; w.href = 'https://wa.me/' + String(a.whatsapp).replace(/\D/g, '') + '?text=' + encodeURIComponent('Olá, vi a apresentação da Atlantyx' + (a.empresa ? ' para a ' + a.empresa : '') + ' e quero conversar.'); }

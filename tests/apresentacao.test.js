@@ -32,3 +32,10 @@ test('reunião marcada entra no envio da véspera uma única vez', async () => {
   await A.marcarReuniao({ email: 'a@exemplo.com' }, '2026-12-08T15:00'); assert.equal((await A.pendentesVespera()).length, 1, 'remarcou: lembrete sai de novo');
 });
 test('resumo de registro vazio não quebra', () => { assert.equal(resumo(null).aberturas, 0); assert.match(briefingTexto({ nome: 'X', oportunidades: [] }), /Ainda NÃO abriu/); });
+test('v3.713: autoridade vem da configuração (clientes só os que o administrador escreveu)', async () => {
+  const { A } = mk(); const { k } = await A.criar({ nome: 'Ana', email: 'a@exemplo.com', oportunidades: ops });
+  let p = await A.publico(k); assert.deepEqual(p.autoridade, { anos: 17, seguro: true, clientes: [] });
+  const c = await A.cfgSalvar({ anos: '18', seguro: false, clientes: 'Cliente Alfa | energia | Painéis e IA preditiva\n\n | sem nome | x\nCliente Beta', video_url: 'http://inseguro' });
+  assert.equal(c.anos, 18); assert.equal(c.video_url, ''); assert.equal(c.clientes.length, 2); assert.equal(c.clientes_texto.split('\n')[0], 'Cliente Alfa | energia | Painéis e IA preditiva');
+  p = await A.publico(k); assert.equal(p.autoridade.anos, 18); assert.equal(p.autoridade.seguro, false); assert.equal(p.autoridade.clientes[0].nome, 'Cliente Alfa'); assert.equal(p.autoridade.clientes[1].texto, '');
+});

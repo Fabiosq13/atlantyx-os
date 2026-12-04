@@ -523,10 +523,21 @@
       <details><summary>⏱ Tempo limite por etapa <small>dias até o card ficar atrasado</small></summary><div class="flc-c flc-g">
         ${D.etapas.filter(e => !['cliente', 'congelado', 'perdido'].includes(e.id)).map(e => `<div class="flc-l" title="${esc(e.dica)}"><span class="flc-r">${e.icone} ${esc(e.nome)}</span><input class="fi" type="number" min="1" max="365" data-e="${e.id}" value="${e.sla ?? ''}" style="width:58px;text-align:center;"/></div>`).join('')}
       </div></details>
+      <details id="flApCfg"><summary>🎬 Apresentação antes da reunião <small>o que o lead vê na página dele</small></summary><div class="flc-c">
+        ${lin('Anos de mercado', num('flApAnos', 17, 0, 99), 'Aparece no título da seção de experiência. 0 esconde.')}
+        ${chave('flApSeg', true, 'Citar o seguro de erros e omissões', 'Uma linha dizendo que cada projeto tem seguro.')}
+        <div class="flc-l" style="display:block;"><span class="flc-r">Clientes que podem ser citados<span class="flc-d">Um por linha, no formato: Nome | setor | o que a Atlantyx fez. Só aparecem os que você escrever aqui.</span></span><textarea class="fta" id="flApCli" rows="4" style="margin-top:6px;font-size:11.5px;" placeholder="Nome do cliente | setor | o que foi feito"></textarea></div>
+        <div class="flc-l" style="display:block;"><span class="flc-r">Vídeo de apresentação<span class="flc-d">Endereço https do vídeo (arquivo .mp4 ou YouTube). Vazio = página sem vídeo.</span></span><input class="fi" id="flApVid" style="margin-top:6px;font-size:11.5px;" placeholder="https://…"/></div>
+        <div class="flc-l" style="justify-content:flex-end;gap:8px;"><span id="flApMsg" style="font-size:10.5px;color:var(--t3);flex:1;"></span><button class="btn btn-p" style="font-size:10.5px;" id="flApOk">Salvar a apresentação</button></div>
+      </div></details>
       <details><summary>🎯 Meta <small>vendas por mês</small></summary><div class="flc-c">${lin('Meta de vendas por mês', num('flMeta', D.meta_vendas_mes || 4, 1))}</div></details>
       </div>
       <div style="display:flex;gap:6px;justify-content:flex-end;padding:10px 16px 14px;border-top:1px solid var(--bd);"><button class="btn btn-g" onclick="document.getElementById('flModal').remove()">Cancelar</button><button class="btn btn-gn" id="flSlaOk">Salvar</button></div></div>`;
     document.body.appendChild(m);
+    // v3.713: configuração da apresentação (anos, seguro, clientes citáveis e vídeo) — salva à parte, só administrador
+    api('apresentacao_cfg_ler', {}).then(c => { const g = id => m.querySelector(id); if (!g('#flApAnos')) return; g('#flApAnos').value = c.anos ?? 17; g('#flApSeg').checked = c.seguro !== false; g('#flApCli').value = c.clientes_texto || ''; g('#flApVid').value = c.video_url || ''; }).catch(() => {});
+    m.querySelector('#flApOk').onclick = async () => { const g = id => m.querySelector(id), msg = g('#flApMsg'); msg.textContent = 'Salvando…';
+      try { const c = await api('apresentacao_cfg', { anos: g('#flApAnos').value, seguro: g('#flApSeg').checked, clientes: g('#flApCli').value, video_url: g('#flApVid').value.trim() }); g('#flApCli').value = c.clientes_texto || ''; msg.textContent = 'Salvo. Vale para todas as páginas de apresentação, inclusive as já enviadas.'; msg.style.color = 'var(--green)'; } catch (e) { msg.textContent = e.message; msg.style.color = 'var(--red)'; } };
     // v3.670: limites dinâmicos — grade funil × canal, ajuste automático por resultado e por capacidade do vendedor
     let LIM = null; const FUN = [['padrao', 'Funil padrão (Ademir)'], ['wx', 'Funil WX (Patricia)']], CAN = [['whatsapp', 'WhatsApp/dia', 30], ['voz', 'Voz auto/dia', 10], ['email', 'E-mail/dia', 100]];
     const limDesenha = () => { const b = m.querySelector('#flLimBox'); if (!b || !LIM) return; const on = LIM.ativo, A = LIM.auto || {};

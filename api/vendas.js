@@ -1087,6 +1087,7 @@ async function handler(req, res) {
     floresta_conversa: () => floresta().conversa(payload),
     // v3.710: apresentação automática antes da reunião
     apresentacao_criar: () => floresta().apresentacaoCriar(payload), apresentacao_ver: () => floresta().apresentacaoVer(payload), apresentacao_listar: () => floresta().apresentacaoListar(), apresentacao_rotina: () => floresta().apresentacaoRotina(),
+    apresentacao_cfg_ler: () => floresta().apresentacaoCfgLer(),
     apresentacao_cfg: () => { if (!_tvAdmin()) throw Object.assign(new Error('Só o administrador altera a apresentação'), { status: 403 }); return floresta().apresentacaoCfg(payload); },
     floresta_fila_email_enviar: () => floresta().filaEmailEnviar(payload, req.sessao?.login || null),   // v3.700: e-mail da decisão sai pela caixa contato@ no clique
     floresta_rascunho: () => floresta().rascunho(payload), // v3.501: e-mail ou WhatsApp escrito pela IA para a decisão // v3.496: resumo, notas e mensagens do HubSpot no card
