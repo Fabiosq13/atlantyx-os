@@ -315,7 +315,7 @@ export async function processarLeadGravado(leadId) {
       if (!em) etapas.mapa_email = 'sem mapa para enviar'; else if (!emailValido(lead.email)) etapas.mapa_email = 'pulado: lead sem e-mail válido';
       else { const { enviarEmailLead } = await import('../lib/floresta-email.js'); await enviarEmailLead({ para: String(lead.email).trim(), assunto: em.assunto, corpo: em.corpo, remetente: 'Equipe' }); etapas.mapa_email = 'ok'; } } }
   catch (e) { etapas.mapa_email = 'falha: ' + String(e.message || e).slice(0, 160); }
-  try { const mp = await mapaP; etapas.mapa = lead.oferta === 'mapa_ia' ? (mp ? (mp.minimo ? 'ok (mapa mínimo por setor e porte; a pesquisa não achou oportunidades) — ' : 'ok — ') + ([etapas.whatsapp === 'ok' ? 'enviado no WhatsApp' : '', etapas.mapa_email === 'ok' ? 'enviado por e-mail' : ''].filter(Boolean).join(' e ') || 'rascunho no e-mail de alerta (enviar à mão)') : 'falhou — preparar à mão') : undefined; } catch (_) {}
+  try { const mp = await mapaP; etapas.mapa = lead.oferta === 'mapa_ia' ? (mp ? (mp.minimo ? 'ok (análise padrão — motivo: ' + (mp.motivo || 'a pesquisa não achou oportunidades') + ') — ' : 'ok — ') + ([etapas.whatsapp === 'ok' ? 'enviado no WhatsApp' : '', etapas.mapa_email === 'ok' ? 'enviado por e-mail' : ''].filter(Boolean).join(' e ') || 'rascunho no e-mail de alerta (enviar à mão)') : 'falhou — preparar à mão') : undefined; } catch (_) {}
   try { await atualizarLeadLocal(leadId, { hubspot_contact: contactId, hubspot_deal: dealId, etapas }); } catch (_) {}
   return { lead_id: leadId, etapas, hubspot_contact: contactId, hubspot_deal: dealId };
 }
@@ -332,9 +332,10 @@ async function atualizarLeadLocal(id, campos) {
 async function gerarMapaOportunidades(lead) {
   if (!lead.company) return null;
   // v3.602: plano de exceção — se a pesquisa falhar ou não achar oportunidade, entrega o MAPA MÍNIMO por setor e porte (hipóteses), nunca a mensagem genérica
-  let a = null; try { const { analisarEmpresa } = await import('./prospeccao.js'); a = await analisarEmpresa({ empresa: lead.company, email: lead.email, site: lead.site, nome: lead.name, cargo: lead.job_title || lead.title, prazo_ms: 55000 /* v3.702 */ }); } catch (e) { console.warn('[mapa] pesquisa falhou:', e.message); }
+  let a = null; const ped = { empresa: lead.company, email: lead.email, site: lead.site, nome: lead.name, cargo: lead.job_title || lead.title, prazo_ms: 55000 /* v3.702 */ };
+  try { const { analisarEmpresa } = await import('./prospeccao.js'); a = await analisarEmpresa(ped); } catch (e) { console.warn('[mapa] pesquisa falhou:', e.message); ped.falha = 'erro: ' + String(e.message).slice(0, 140); }
   const ops = (a?.oportunidades || []).filter(o => o && (o.solucao || o.como_ajuda)).slice(0, 3);
-  if (!ops.length) { const { mapaMinimo } = await import('../lib/mapa-minimo.js'); return mapaMinimo(lead, a); }
+  if (!ops.length) { const { mapaMinimo } = await import('../lib/mapa-minimo.js'); return { ...mapaMinimo(lead, a), motivo: ped.falha || (a ? 'a pesquisa achou a empresa, mas não devolveu oportunidades' : !process.env.ANTHROPIC_API_KEY ? 'chave da IA não configurada' : 'pesquisa sem resultado') }; }   // v3.704: o motivo aparece nas etapas do lead
   const pn = String(lead.name || '').trim().split(/\s+/)[0] || '';
   const texto = `Olá${pn ? ' ' + pn : ''}, aqui é da Atlantyx. Segue o seu *Mapa de Oportunidades com IA* para a ${a.empresa || lead.company}:\n\n`
     + ops.map((o, i) => `*${i + 1}. ${String(o.solucao || '').trim()}*\n${o.dor ? 'Ponto de atenção: ' + String(o.dor).trim() + '\n' : ''}${o.como_ajuda ? 'Como ajuda: ' + String(o.como_ajuda).trim() : ''}`).join('\n\n')

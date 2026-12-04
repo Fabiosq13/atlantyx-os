@@ -137,16 +137,18 @@ Responda SOMENTE com JSON:
   try {
     const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal: AbortSignal.timeout(Math.max(10000, Math.min(90000, Number(c.prazo_ms) || 25000))), /* v3.237: sem prazo a função passava dos 60 s · v3.702: o Mapa da página de captura pede mais tempo (a pesquisa na web podia estourar os 25 s e o lead recebia a análise padrão) */
       headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: 1400, system,
+      body: JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: 2200 /* v3.704: 1400 cortava o JSON no meio em empresas com muita informação */, system,
         tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }],
         messages: [{ role: 'user', content: `Empresa-alvo: ${alvo}${c.site ? ' — site oficial informado pela própria pessoa: ' + c.site + ' (comece a pesquisa por ele)' : dominio ? ' (site provável: ' + dominio + ')' : ''}. Contato: ${c.nome || 'não informado'}${c.cargo ? ', ' + c.cargo : ''}.${c.contexto ? ' Contexto do contato: ' + c.contexto + '.' : ''}` }] }) });
     const d = await r.json();
-    if (!r.ok) { console.warn('[analise] API:', d?.error?.message); return null; }
-    const texto = (d.content || []).filter(x => x.type === 'text').map(x => x.text).join('\n');
-    const m = texto.match(/\{[\s\S]*\}/); if (!m) return null;
-    const a = JSON.parse(m[0]);
-    return a && (a.dores?.length || a.oportunidades?.length) ? a : null;
-  } catch (e) { console.warn('[analise]', e.message); return null; }
+    // v3.704: o motivo da falha fica em c.falha (quem chamou registra) — antes a análise sumia sem dizer por quê
+    if (!r.ok) { console.warn('[analise] API:', d?.error?.message); c.falha = 'a IA recusou o pedido: ' + String(d?.error?.message || r.status).slice(0, 140); return null; }
+    const { textoDosBlocos, jsonDaIA } = await import('../lib/json-ia.js');
+    const a = jsonDaIA(textoDosBlocos(d.content));
+    if (!a) { c.falha = d.stop_reason === 'max_tokens' ? 'a resposta da IA foi cortada antes do fim' : 'a IA não devolveu a análise no formato esperado'; return null; }
+    if (!(a.dores?.length || a.oportunidades?.length)) { c.falha = 'a pesquisa não encontrou dores nem oportunidades para esta empresa'; return null; }
+    return a;
+  } catch (e) { console.warn('[analise]', e.message); c.falha = /timeout|aborted/i.test(String(e.name + ' ' + e.message)) ? 'a pesquisa na web passou do tempo limite' : 'erro na pesquisa: ' + String(e.message).slice(0, 140); return null; }
 }
 
 // ── 4. Texto do e-mail / WhatsApp com IA ──
