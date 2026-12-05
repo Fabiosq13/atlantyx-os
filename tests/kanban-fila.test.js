@@ -28,3 +28,11 @@ test('v3.713: card sem imagem diz o motivo; quando a imagem chega o aviso sai', 
   assert.match(a.pecas[0].titulo, /⚠ sem imagem$/); assert.match(a.pecas[0].narrativa, /Aviso do agente: sem imagem: gerador sem crédito/);
   const b = sincronizar(a.pecas, [it()], { agoraSP }); assert.ok(!/⚠/.test(b.pecas[0].titulo)); assert.equal(b.pecas[0].design, 'https://exemplo.app/m/1.jpg');
 });
+test('v3.718: post que falhou e já venceu não vira card e sai do Kanban se ainda estava em Gerado', () => {
+  const velho = it({ id: 20, data: '2026-12-01', hora: '17:30', status: 'falhou', metricool_id: null, imagem_url: null, erro: 'Acesso restrito' });
+  assert.equal(sincronizar([], [velho], { agoraSP }).pecas.length, 0);
+  const antes = [{ id: 'peca_auto_ag_20', status: 'Gerado', titulo: 'x · ⚠ falhou' }, { id: 'peca_auto_ag_21', status: 'Aprovado', titulo: 'movido pela pessoa' }];
+  const r = sincronizar(antes, [velho, it({ id: 21, data: '2026-12-01', status: 'falhou', metricool_id: null })], { agoraSP });
+  assert.equal(r.removidos, 1); assert.deepEqual(r.pecas.map(p => p.id), ['peca_auto_ag_21']);
+  const futuro = it({ id: 22, data: '2026-12-08', status: 'falhou', metricool_id: null, imagem_url: null }); assert.equal(sincronizar([], [futuro], { agoraSP }).pecas.length, 1);
+});

@@ -2890,8 +2890,8 @@ async function kanbanSincronizarFila({ dias = 21 } = {}) {
   for (const i of hoje?.itens || []) if (i.lote && i.campanha_id) mapa[i.lote] = i.campanha_id;
   const agoraSP = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).replace(' ', 'T');
   const atual = await _kvMc('atx:kanban:pecas').catch(() => null), r = KF.sincronizar(Array.isArray(atual) ? atual : [], rows, { agoraSP, campanhaDoLote: mapa });
-  if (r.novos || r.atualizados) await _kvMc('atx:kanban:pecas', JSON.parse(JSON.stringify(r.pecas)));
-  return { na_fila: rows.length, novos: r.novos, atualizados: r.atualizados, total_kanban: r.pecas.length };
+  if (r.novos || r.atualizados || r.removidos) await _kvMc('atx:kanban:pecas', JSON.parse(JSON.stringify(r.pecas)));
+  return { na_fila: rows.length, novos: r.novos, atualizados: r.atualizados, removidos: r.removidos, total_kanban: r.pecas.length };
 }
 // A cada hora: confere cada campanha do dia (fila → Metricool) e INFORMA, uma vez, se publicou com sucesso ou deu erro.
 async function verificarPublicacoes() {
