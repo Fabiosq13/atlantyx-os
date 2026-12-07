@@ -323,7 +323,11 @@ RESULTADO DA EMPRESA (financeiro e comercial): ${JSON.stringify({ financeiro: { 
   let blocoDre = ''; if (quem === 'atlas' && !voz) { try { const D = await import('../lib/dre-texto.js');
       if (D.pedeFinanceiro(m, titulo_extra)) { const ano = D.anoPedido(m, parseInt(hojeBR));
         try { blocoDre = '\n\n' + D.REGRA_DETALHE + '\n\n' + await dreDetalhe(ano); } catch (e) { blocoDre = '\n\n' + D.REGRA_DETALHE + '\n\n(A DRE detalhada de ' + ano + ' não pôde ser lida agora: ' + String(e.message).substring(0, 100) + ')'; } } } catch (_) {} }
-  const bruto = await claude((sysNorte || system) + blocoLeads + blocoDre + INSTR_TAREFAS(hojeBR), [...hist, { role: 'user', content: m }], voz ? 450 : 2200, voz ? MODEL_VOZ : undefined);
+  // v3.721: pergunta sobre campanhas, leads ou funil → o ATLAS geral recebe os mesmos dados reais do ATLAS de Marketing e de Vendas
+  let blocoCom = ''; if (quem === 'atlas' && !voz) { try { const V = await import('../lib/atlas-vendas.js');
+      if (V.pedeComercial(m) || V.pedeComercial(titulo_extra)) { const AT = await import('../lib/atlas-itens.js'); const d = await _t(AT.contextoDados('comercial'), 20000);
+        if (d) blocoCom = '\n\nMARKETING E VENDAS — ' + d + '\nResponda sobre campanhas, publicações, leads novos e movimentação do funil com ESTES dados, aqui no chat. Não diga que não tem acesso a eles nem peça para conectar o HubSpot: o que o sistema registra está acima.'; } } catch (_) {} }
+  const bruto = await claude((sysNorte || system) + blocoLeads + blocoDre + blocoCom + INSTR_TAREFAS(hojeBR), [...hist, { role: 'user', content: m }], voz ? 450 : 2200, voz ? MODEL_VOZ : undefined);
   const X = _extrairBlocoTarefas(bruto); let resposta = X.texto; // v3.410
   const T = await _tarefasResolver(m, X.tarefas, quem === 'norte' ? 'NORTE' : 'ATLAS', titulo_extra ? 'tela ' + titulo_extra : 'chat', _usuario);
   if (T.tarefas_criadas?.length) resposta += '\n\n✅ **' + T.tarefas_criadas.length + ' tarefa(s) criada(s) no To-do:**\n' + T.tarefas_criadas.map(x => '- ' + x.texto + (x.responsavel ? ' — ' + x.responsavel : '') + (x.data ? ' · ' + x.data.split('-').reverse().join('/') : '')).join('\n') + (T.tarefas_duplicadas ? '\n(' + T.tarefas_duplicadas + ' já existia(m) e não foi(ram) duplicada(s))' : '');
