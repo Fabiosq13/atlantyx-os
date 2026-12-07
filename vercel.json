@@ -351,6 +351,14 @@
     {
       "path": "/api/vendas?cron=abordagem_todo",
       "schedule": "40 * * * *"
+    },
+    {
+      "path": "/api/todo?cron=cobranca&turno=manha",
+      "schedule": "30 11 * * 1-5"
+    },
+    {
+      "path": "/api/todo?cron=cobranca&turno=tarde",
+      "schedule": "0 19 * * 1-5"
     }
   ],
   "headers": [

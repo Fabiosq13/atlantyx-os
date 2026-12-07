@@ -193,15 +193,52 @@ async function excluir({ id }, usuario) {
 }
 async function equipeSalvar({ membros }, sessao) {
   if (sessao && !sessao.admin && !sessao.perfil?.admin) throw Object.assign(new Error('Só o administrador define a equipe do To-do'), { status: 403 });
-  const L = (Array.isArray(membros) ? membros : []).map(m => ({ nome: txt(m.nome, 80), papel: PAPEIS[m.papel] ? m.papel : 'outro', email: txt(m.email, 120),
+  const L = (Array.isArray(membros) ? membros : []).map(m => ({ nome: txt(m.nome, 80), papel: PAPEIS[m.papel] ? m.papel : 'outro', email: txt(m.email, 120), whatsapp: String(m.whatsapp || '').replace(/[^\d+() -]/g, '').substring(0, 24),
     apelidos: (Array.isArray(m.apelidos) ? m.apelidos : String(m.apelidos || '').split(',')).map(a => txt(a, 40)).filter(Boolean).slice(0, 6) })).filter(m => m.nome).slice(0, 40);
   await kv(K_EQUIPE, { membros: L, em: new Date().toISOString(), por: sessao?.login || null }); return { ok: true, equipe: L };
 }
 
+// ── v3.725: COBRANÇA AUTOMÁTICA — cada pessoa recebe a sua lista por WhatsApp e e-mail; o fundador recebe o resumo. Nasce desligada. ──
+const K_COB = 'todo:cobranca', K_COBLOG = 'todo:cobranca_log', BASE = process.env.APP_BASE_URL || 'https://atlantyx-os.vercel.app/';
+const soAdmin = s => { if (s && !s.admin && !s.perfil?.admin) throw Object.assign(new Error('Só o administrador configura a cobrança automática'), { status: 403 }); };
+async function cobrancaCfgLer() { const C = await import('../lib/todo-cobranca.js'); const log = (await kv(K_COBLOG)) || {}; return { cfg: C.cfgNormalizar(await kv(K_COB)), ultimos: (log.envios || []).slice(0, 30), whatsapp_configurado: !!(process.env.ZAPI_INSTANCE && process.env.ZAPI_TOKEN) }; }
+async function cobrancaCfg(b, sessao) { soAdmin(sessao); const C = await import('../lib/todo-cobranca.js'); const at = C.cfgNormalizar(await kv(K_COB));
+  const n = C.cfgNormalizar({ ...at, ...(b.ativa !== undefined ? { ativa: b.ativa === true } : {}), ...(b.canais ? { canais: { ...at.canais, ...b.canais } } : {}), ...(b.atraso_tarde_dias !== undefined ? { atraso_tarde_dias: b.atraso_tarde_dias } : {}), ...(b.resumo_fundador !== undefined ? { resumo_fundador: b.resumo_fundador } : {}), ...(b.pessoas !== undefined ? { pessoas: b.pessoas } : {}), atualizado_em: new Date().toISOString(), por: sessao?.login || null });
+  await kv(K_COB, n); return { ok: true, cfg: n }; }
+async function cobrancaPlano(sessao, turno) { const C = await import('../lib/todo-cobranca.js'); const D = await listar(sessao, { incluir_concluidas: true }), cfg = C.cfgNormalizar(await kv(K_COB)), H = hoje();
+  const planos = C.planoCobranca({ itens: D.itens, membros: D.equipe, hoje: H, cfg, turno }), ontem = new Date(Date.now() - 27 * 3600000).toISOString();
+  return { C, cfg, H, planos, equipe: D.equipe, concluidas: D.itens.filter(x => x.concluido && x.concluido_em && x.concluido_em >= ontem) }; }
+// mostra o que SERIA enviado, sem enviar nada
+async function cobrancaPrevia({ turno = 'manha' }, sessao) { soAdmin(sessao); const { C, cfg, planos } = await cobrancaPlano(sessao, turno);
+  return { cfg, turno, pessoas: planos.map(p => ({ membro: p.membro, abertas: p.abertas, atrasadas: p.atrasadas.length, hoje: p.hoje.length, maior_atraso: p.atrasadas[0]?.dias || 0, cobrar: p.cobrar, tem_whatsapp: !!p.whatsapp, tem_email: !!p.email,
+    mensagem: p.cobrar ? C.mensagemWhats(p, { turno, max: cfg.max_itens, link: BASE, limite: cfg.atraso_tarde_dias }) : '' })) }; }
+async function zap(numero, texto) { if (!process.env.ZAPI_INSTANCE || !process.env.ZAPI_TOKEN) throw new Error('WhatsApp (Z-API) não configurado');
+  const r = await fetch(`https://api.z-api.io/instances/${process.env.ZAPI_INSTANCE}/token/${process.env.ZAPI_TOKEN}/send-text`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(process.env.ZAPI_CLIENT_TOKEN ? { 'Client-Token': process.env.ZAPI_CLIENT_TOKEN } : {}) }, body: JSON.stringify({ phone: numero, message: texto }) });
+  if (!r.ok) throw new Error('WhatsApp recusou o envio [' + r.status + ']'); }
+async function mail(para, assunto, html) { const { enviarEmailGmail } = await import('./financeiro.js'); const r = await enviarEmailGmail({ para, assunto, html }); if (r && r.ok === false) throw new Error(String(r.erro || r.error || 'e-mail não enviado').substring(0, 120)); }
+// envia de fato. forcar=true (botão "Enviar agora") ignora o interruptor e o registro de "já enviado hoje".
+async function cobrancaRodar({ turno = 'manha', forcar = false }, sessao, origem) {
+  if (origem !== 'cron') soAdmin(sessao); const { C, cfg, H, planos, equipe: EQ, concluidas } = await cobrancaPlano(sessao, turno);
+  if (!cfg.ativa && !forcar) return { ok: true, enviado: false, motivo: 'Cobrança automática desligada' };
+  const LOG = (await kv(K_COBLOG)) || {}, feitos = new Set(LOG.feitos || []), envios = [], reg = (membro, canal, ok, erro) => envios.push({ em: new Date().toISOString(), turno, membro, canal, ok, ...(erro ? { erro: String(erro).substring(0, 120) } : {}) });
+  for (const p of planos.filter(x => x.cobrar)) {
+    for (const canal of ['whatsapp', 'email']) { if (!cfg.canais[canal]) continue; const destino = canal === 'whatsapp' ? p.whatsapp : p.email, ch = C.chaveLog(H, turno, p.membro, canal);
+      if (!destino) { reg(p.membro, canal, false, 'sem ' + (canal === 'whatsapp' ? 'WhatsApp' : 'e-mail') + ' cadastrado na equipe'); continue; } if (feitos.has(ch) && !forcar) continue;
+      try { if (canal === 'whatsapp') await zap(destino, C.mensagemWhats(p, { turno, max: cfg.max_itens, link: BASE, limite: cfg.atraso_tarde_dias })); else { const e = C.emailPessoa(p, { turno, max: cfg.max_itens, link: BASE, limite: cfg.atraso_tarde_dias }); await mail(destino, e.assunto, e.html); }
+        feitos.add(ch); reg(p.membro, canal, true); } catch (e) { reg(p.membro, canal, false, e.message); } } }
+  if (turno === 'manha' && cfg.resumo_fundador) { const para = EQ.filter(m => m.papel === 'fundador' && m.email).map(m => m.email).join(', '), ch = C.chaveLog(H, turno, 'resumo', 'email');
+    if (para && (!feitos.has(ch) || forcar)) { try { const e = C.resumoFundador(planos, { hoje: H, concluidasOntem: concluidas }); await mail(para, e.assunto, e.html); feitos.add(ch); reg('Resumo ao fundador', 'email', true); } catch (e) { reg('Resumo ao fundador', 'email', false, e.message); } } }
+  await kv(K_COBLOG, { feitos: [...feitos].filter(k => k.startsWith(H)), envios: [...envios.reverse(), ...(LOG.envios || [])].slice(0, 200) });
+  return { ok: true, enviado: true, turno, envios }; }
+
 async function handler(req, res) {
   try {
+    if (req.method === 'GET' && req.query?.cron === 'cobranca') { // dias úteis: 08:30 (manhã) e 16:00 (tarde), horário de Brasília
+      if (req.atxCred !== 'cron' && req.atxCred !== 'interno' && !req.sessao?.admin) return res.status(403).json({ success: false, error: 'Acesso restrito' });
+      return res.status(200).json({ success: true, ...(await cobrancaRodar({ turno: req.query.turno === 'tarde' ? 'tarde' : 'manha' }, null, 'cron')) }); }
     const b = (typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body) || {}, usuario = req.sessao?.login || req.usuario || null;
-    const A = { listar: () => listar(req.sessao, b), salvar: () => salvar(b, usuario), criar: () => criar(b, usuario), excluir: () => excluir(b, usuario), equipe_salvar: () => equipeSalvar(b, req.sessao), criar_lote: () => criarLote(b, usuario), extrair: () => extrair(b, req.sessao) }; // v3.410
+    const A = { listar: () => listar(req.sessao, b), salvar: () => salvar(b, usuario), criar: () => criar(b, usuario), excluir: () => excluir(b, usuario), equipe_salvar: () => equipeSalvar(b, req.sessao), criar_lote: () => criarLote(b, usuario), extrair: () => extrair(b, req.sessao),
+      cobranca_cfg_ler: () => cobrancaCfgLer(), cobranca_cfg: () => cobrancaCfg(b, req.sessao), cobranca_previa: () => cobrancaPrevia(b, req.sessao), cobranca_rodar: () => cobrancaRodar({ turno: b.turno, forcar: true }, req.sessao, 'tela') }; // v3.725 // v3.410
     if (!A[b.action]) return res.status(400).json({ success: false, error: 'Ação desconhecida' });
     return res.status(200).json({ success: true, ...(await A[b.action]()) });
   } catch (e) { console.error('[todo]', e.message); return res.status(e.status || 500).json({ success: false, error: e.message }); }
