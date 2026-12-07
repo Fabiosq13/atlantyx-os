@@ -8308,7 +8308,7 @@ function atlasTelaMontar(p) {
   const cfg = ATLAS_TELAS[p]; if (!cfg) return; const pg = document.getElementById('page-' + p); if (!pg || document.getElementById(p + 'Atlas')) return;
   const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
   const sug = cfg.sugestoes.map(q => '<button class="btn btn-g" style="font-size:10px;padding:3px 8px;" onclick="atlasTelaPerguntar(\'' + p + '\',this.textContent)">' + esc(q) + '</button>').join(' ');
-  pg.insertAdjacentHTML('beforeend', '<div class="panel" style="margin:10px 0 0;border-left:3px solid var(--pu,#a78bfa);" id="' + p + 'Atlas"><div class="ph"><div class="pt">🧠 ATLAS — discuta esta tela: ' + esc(cfg.titulo) + '</div><span style="font-size:10px;color:var(--t2);">ele vê o que está na tela + plano, metas, caixa e pipeline da empresa</span></div><div class="pb">'
+  pg.insertAdjacentHTML('beforeend', '<div class="panel" style="margin:10px 0 0;border-left:3px solid var(--pu,#a78bfa);" id="' + p + 'Atlas"><div class="ph"><div class="pt">🧠 ATLAS — discuta esta tela: ' + esc(cfg.titulo) + '</div><span style="font-size:10px;color:var(--t2);">ele vê o que está na tela + plano, metas, caixa, pipeline e a DRE detalhada (despesas conta a conta)</span></div><div class="pb">'
     + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">' + sug + '</div>'
     + '<div id="' + p + 'AtlasMsgs" style="max-height:340px;overflow:auto;font-size:11.5px;line-height:1.6;"><div style="color:var(--t3);font-size:11px;">Clique numa pergunta acima ou escreva a sua. Se a análise ainda não foi gerada, o ATLAS responde com os dados da empresa e sugere rodar a análise.</div></div>'
     + '<div style="display:flex;gap:6px;margin-top:8px;"><input class="fi" id="' + p + 'AtlasIn" placeholder="Pergunte ao ATLAS sobre esta tela…" style="flex:1;" onkeydown="if(event.key===\'Enter\')atlasTelaPerguntar(\'' + p + '\')"/>'
@@ -38040,7 +38040,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.719] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.720] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -38056,7 +38056,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.719';
+window.__ATX_BUILD_ID__ = 'ATX-v3.720';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 // v3.690: vale também depois do login (quando o perfil é aplicado) — só enquanto o usuário ainda não navegou por conta própria
 window._abrirCasa = () => { try { if (window._casaFeita || !/^#?$/.test(location.hash) || !document.getElementById('page-dash')?.classList.contains('active')) return; if (typeof _navHist !== 'undefined' && _navHist.length) return; const d = window._telaCasa ? window._telaCasa() : 's0assuntos'; if (d !== 'dash') { nav(d, document.querySelector('.sbi[onclick*="\'' + d + '\'"]')); if (document.getElementById('page-' + d)?.classList.contains('active')) { window._casaFeita = true; try { _navHist.length = 0; } catch (_) {} } } } catch (_) {} };

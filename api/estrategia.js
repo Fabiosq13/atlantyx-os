@@ -275,6 +275,16 @@ async function leadsFunil(mensagem) {
   const porEtapa = {}; C.forEach(c => { porEtapa[c.etapa] = (porEtapa[c.etapa] || 0) + 1; });
   return { total: C.length, por_etapa: porEtapa, mostrados: itens.length, leads: itens.map(f) };
 }
+// v3.720: DRE detalhada (conta a conta) para o ATLAS responder sobre despesas no próprio chat. Cache de 20 min por ano; espera no máximo 25 s.
+async function dreDetalhe(ano) {
+  const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }), Y = parseInt(hoje), k = 'est:dre_detalhe:' + ano;
+  const c = await kv(k); if (c && c.texto && Date.now() - Date.parse(c.em) < 20 * 60000) return c.texto;
+  const { dreParaTexto } = await import('../lib/dre-texto.js');
+  const r = await _t(chamar('financeiro', { action: 'dre_arvore', params: { data_inicio: ano + '-01-01', data_fim: ano < Y ? ano + '-12-31' : hoje } }), 25000);
+  if (r?.erro || r?.dre?.erro) throw new Error(r.erro || r.dre.erro);
+  const texto = dreParaTexto(r?.dre); if (!texto) throw new Error('o QuickBooks não devolveu a DRE do período');
+  await kv(k, { em: new Date().toISOString(), texto }); return texto;
+}
 async function chat({ conversa_id, mensagem, voz, persona, contexto_extra, titulo_extra, _usuario }) {
   const sql = await getSql(); const m = String(mensagem || '').trim(); if (!m) throw new Error('Escreva ou fale a sua pergunta');
   let conv = conversa_id ? (await sql`SELECT * FROM est_conversas WHERE id=${conversa_id}`)[0] : null;
@@ -310,7 +320,10 @@ RESULTADO DA EMPRESA (financeiro e comercial): ${JSON.stringify({ financeiro: { 
   const hojeBR = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
   let blocoLeads = ''; if (quem === 'atlas' && (PEDE_LEADS.test(m) || PEDE_LEADS.test(String(contexto_extra || '').substring(0, 400)))) { try { const L = await leadsFunil(m + ' ' + String(contexto_extra || '').substring(0, 600));
     blocoLeads = `\n\nLEADS DO FUNIL DE VENDAS (Floresta/HubSpot — ${L.total} no funil, ${L.mostrados} abaixo, os citados pelo nome primeiro; por etapa: ${JSON.stringify(L.por_etapa)}): ${JSON.stringify(L.leads)}\nUse esses leads, pelo NOME, para ajudar a montar a abordagem (canal, ângulo, mensagem, ordem de prioridade), com o contexto do negócio e do que a Atlantyx vende. Não invente dados do lead: se faltar, diga. Se o lead citado não estiver na lista, avise. E-mail e telefone não estão aqui por privacidade — o sistema os usa no envio. Se recomendar uma abordagem e criar tarefa, escreva o NOME COMPLETO do lead no texto (ex.: "Enviar e-mail para Fulano de Tal (Empresa) — retomar a proposta"): o sistema liga a tarefa ao lead e já deixa o rascunho pronto para você aprovar na Floresta.`; } catch (e) { blocoLeads = '\n\n(Os leads do funil não puderam ser lidos agora: ' + String(e.message).substring(0, 80) + ')'; } }
-  const bruto = await claude((sysNorte || system) + blocoLeads + INSTR_TAREFAS(hojeBR), [...hist, { role: 'user', content: m }], voz ? 450 : 2200, voz ? MODEL_VOZ : undefined);
+  let blocoDre = ''; if (quem === 'atlas' && !voz) { try { const D = await import('../lib/dre-texto.js');
+      if (D.pedeFinanceiro(m, titulo_extra)) { const ano = D.anoPedido(m, parseInt(hojeBR));
+        try { blocoDre = '\n\n' + D.REGRA_DETALHE + '\n\n' + await dreDetalhe(ano); } catch (e) { blocoDre = '\n\n' + D.REGRA_DETALHE + '\n\n(A DRE detalhada de ' + ano + ' não pôde ser lida agora: ' + String(e.message).substring(0, 100) + ')'; } } } catch (_) {} }
+  const bruto = await claude((sysNorte || system) + blocoLeads + blocoDre + INSTR_TAREFAS(hojeBR), [...hist, { role: 'user', content: m }], voz ? 450 : 2200, voz ? MODEL_VOZ : undefined);
   const X = _extrairBlocoTarefas(bruto); let resposta = X.texto; // v3.410
   const T = await _tarefasResolver(m, X.tarefas, quem === 'norte' ? 'NORTE' : 'ATLAS', titulo_extra ? 'tela ' + titulo_extra : 'chat', _usuario);
   if (T.tarefas_criadas?.length) resposta += '\n\n✅ **' + T.tarefas_criadas.length + ' tarefa(s) criada(s) no To-do:**\n' + T.tarefas_criadas.map(x => '- ' + x.texto + (x.responsavel ? ' — ' + x.responsavel : '') + (x.data ? ' · ' + x.data.split('-').reverse().join('/') : '')).join('\n') + (T.tarefas_duplicadas ? '\n(' + T.tarefas_duplicadas + ' já existia(m) e não foi(ram) duplicada(s))' : '');
