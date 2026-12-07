@@ -208,7 +208,13 @@
   async function pqImportar() { try { PQ = await api('pesquisa_importar_ia'); PQd = JSON.parse(JSON.stringify(PQ.pesquisa)); nota((PQ.importados || 0) + ' concorrente(s) importado(s), marcados como a confirmar'); } catch (e) { nota(e.message, 'error'); } pesquisa(); }
   // v3.662: gera a análise 1.4 mostrando o andamento NA TELA (antes o aviso sumia e parecia que nada tinha acontecido)
   let pqAutoFeito = false;
-  let pqOcupado = false; const pqMsg = t => { const e = document.getElementById('pqIaMsg'); if (e) e.innerHTML = t; };
+  let pqOcupado = false; const pqMsg = t => { const e = document.getElementById('pqIaMsg'); if (e) e.innerHTML = t; pqFlut(t); };
+  // v3.722: o andamento da IA aparece numa faixa fixa no rodapé da tela — antes só aparecia dentro da etapa 1, e quem clicava nas etapas 2 a 5 não via nada
+  const pqFlut = (t, some) => { let f = document.getElementById('pqIaFlut');
+    if (!t) { if (f) f.remove(); return; }
+    if (!f) { f = document.createElement('div'); f.id = 'pqIaFlut'; f.setAttribute('role', 'status'); f.setAttribute('aria-live', 'polite');
+      f.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:9999;max-width:min(560px,92vw);padding:10px 16px;border-radius:10px;background:#111827;color:#fff;font-size:12.5px;line-height:1.45;box-shadow:0 6px 24px rgba(0,0,0,.35);'; document.body.appendChild(f); }
+    f.innerHTML = t; clearTimeout(pqFlut._t); if (some) pqFlut._t = setTimeout(() => pqFlut(''), some); };
   async function pqGerarIA() {
     if (pqOcupado) return; if (!confirm('Gerar a análise de mercado com IA agora? Gasta tokens e leva de 30 segundos a 2 minutos.')) return;
     pqOcupado = true; const t0 = Date.now(), tk = setInterval(() => pqMsg('⏳ Gerando a análise de mercado (PESTEL, Porter, concorrentes)… ' + Math.round((Date.now() - t0) / 1000) + 's'), 1000); let erro = null;
@@ -220,11 +226,12 @@
   async function pqPreencherIA(auto, secao) { secao = secao || 'mercado';
     if (pqOcupado) return; const L = secao === 'tudo' ? ['mercado', 'clientes', 'concorrentes', 'quadro', 'potencial'] : [secao];
     if (!auto && secao !== 'mercado' && !confirm('A IA vai preencher ' + (secao === 'tudo' ? 'TODAS as etapas do Passo 0 que estiverem vazias' : PQ_NOME[secao]) + ' como RASCUNHO, marcado "a confirmar".\n\nSó preenche o que está vazio. Leva de 1 a 4 minutos e gasta IA. Continuar?')) return;
-    pqOcupado = true; const t0 = Date.now(); let fase = '', total = 0, erro = null; const tk = setInterval(() => pqMsg('⏳ A IA está preenchendo ' + fase + '… ' + Math.round((Date.now() - t0) / 1000) + 's'), 1000);
-    try { for (const sc of L) { fase = PQ_NOME[sc]; try { PQ = await api('pesquisa_preencher_ia', { secao: sc }); PQd = JSON.parse(JSON.stringify(PQ.pesquisa)); JOR = null; total += PQ.preenchidos || 0; pesquisa(); } catch (e) { erro = (erro ? erro + ' · ' : '') + sc + ': ' + e.message; } }
+    pqOcupado = true; const t0 = Date.now(); let fase = PQ_NOME[L[0]] || '', total = 0, erro = null, feitas = 0; const andamento = () => pqMsg('⏳ A IA está preenchendo ' + fase + (L.length > 1 ? ' (etapa ' + Math.min(feitas + 1, L.length) + ' de ' + L.length + ')' : '') + '… ' + Math.round((Date.now() - t0) / 1000) + 's. Pode levar de 1 a 4 minutos; não feche a tela.'); andamento(); const tk = setInterval(andamento, 1000);
+    try { for (const sc of L) { fase = PQ_NOME[sc]; try { PQ = await api('pesquisa_preencher_ia', { secao: sc }); PQd = JSON.parse(JSON.stringify(PQ.pesquisa)); JOR = null; total += PQ.preenchidos || 0; pesquisa(); } catch (e) { erro = (erro ? erro + ' · ' : '') + sc + ': ' + e.message; } feitas++; }
       if (!auto || total) nota(total ? total + ' item(ns) preenchido(s) com rascunho da IA — revise e confirme as fontes' : 'Nada vazio para preencher', total ? 'success' : 'info'); }
     finally { clearInterval(tk); pqOcupado = false; }
-    pesquisa(); if (erro && !auto) nota(erro, 'error'); if (erro) pqMsg('<span style="color:var(--red);">⚠ Parte do rascunho não foi gerada: ' + esc(erro) + '</span>');
+    pesquisa(); if (erro && !auto) nota(erro, 'error'); if (erro) pqMsg('<span style="color:#fca5a5;">⚠ Parte do rascunho não foi gerada: ' + esc(erro) + '</span>');
+    if (auto && !erro) pqFlut(''); else if (erro) pqFlut('⚠ Parte do rascunho não foi gerada: ' + esc(erro), 15000); else pqFlut(total ? '✅ ' + total + ' item(ns) preenchido(s) como rascunho. Revise e confirme as fontes.' : 'Nada vazio para preencher nesta etapa.', 8000);
   }
   // ── 🧭 jornada das 6 reuniões (v3.526) ──
   async function jornada() {
