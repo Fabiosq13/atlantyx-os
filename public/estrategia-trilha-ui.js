@@ -36,7 +36,7 @@
           <button class="btn btn-g" style="font-size:10.5px;" onclick="ESTT.regras()">${regrasAbertas ? '▴' : '▾'} Regras de ouro do método</button></div>
         ${regrasAbertas ? `<ol style="margin:10px 0 0;padding-left:20px;font-size:11.5px;line-height:1.6;color:var(--t2);">${D.regras_ouro.map(r => `<li>${esc(r)}</li>`).join('')}</ol>` : ''}
       </div></div>
-      <div class="seg" id="esttAbas" style="margin-bottom:10px;">${[['pesquisa', '🔎 Passo 0 · Pesquisa'], ['socios', '👥 Sócios e o seu papel'], ['jornada', '🧭 Jornada 2027 (6 reuniões)'], ['roteiro', '① 11 perguntas'], ['nao', '✖ O que NÃO fazer (' + (D.nao_fazer || []).filter(x => x.ativo).length + ')'], ['calendario', '📅 Calendário de revisão'], ['orcamento', '💰 Orçamento semestral']].map(([k, t]) => `<button class="${k === sub ? 'on' : ''}" onclick="ESTT.sub('${k}')">${t}</button>`).join('')}</div>
+      <div class="seg" id="esttAbas" style="margin-bottom:10px;">${[['pesquisa', '🔎 Passo 0 · Pesquisa'], ['socios', '👥 Sócios e o seu papel'], ['roteiro', '① 11 perguntas'], ['jornada', '🧭 Jornada 2027 (6 reuniões)'], ['nao', '✖ O que NÃO fazer (' + (D.nao_fazer || []).filter(x => x.ativo).length + ')'], ['calendario', '📅 Calendário de revisão'], ['orcamento', '💰 Orçamento semestral']].map(([k, t]) => `<button class="${k === sub ? 'on' : ''}" onclick="ESTT.sub('${k}')">${t}</button>`).join('')}</div>
       <div id="esttCorpo"></div>`;
     corpo();
   }
