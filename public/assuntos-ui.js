@@ -234,7 +234,7 @@
   async function enviarMsg(texto, acaoId) {
     if (W.ocupado) return; const ta = $('asMsg'); const msg = String(texto || ta?.value || '').trim(); if (!msg) return; if (ta) { ta.value = ''; ta.style.height = 'auto'; }
     const i = W.item; i.conversa = (i.conversa || []).concat({ papel: 'user', texto: msg, em: new Date().toISOString() }); W.ocupado = true; W.parcial = ''; W.parcialDoc = null; W.vendo = null; desenhar();
-    let acum = '', fimItem = null, erro = null;
+    let acum = '', fimItem = null, erro = null, caiu = false; const n0 = i.conversa.length - 1;
     try {
       const r = await fetch('/api/s1-intel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'atlas_conversar', id: W.id, mensagem: msg, acao: acaoId || undefined }) });
       if (!r.ok || !/event-stream/.test(r.headers.get('content-type') || '')) { const d = await r.json().catch(() => ({})); throw new Error(d.error || (r.status === 504 ? 'Demorou demais — tente de novo' : 'HTTP ' + r.status)); }
@@ -245,7 +245,13 @@
           if (ev.tipo === 'texto') { acum += ev.d; const p = sep(acum); W.parcial = p.chat; W.parcialDoc = p.doc; vivo(p); }
           else if (ev.tipo === 'fim') fimItem = ev.item; else if (ev.tipo === 'erro') erro = ev.erro; }
       }
-    } catch (e) { erro = e.message; }
+    } catch (e) { erro = e.message; caiu = /network|failed to fetch|load failed|aborted|terminated/i.test(String(e.message)); }
+    // v3.729: a conexão caiu no meio (rede do celular, tela bloqueada, troca de aplicativo) — o ATLAS continua escrevendo no servidor.
+    // Em vez de mostrar erro, a tela busca a resposta pronta por até 3 minutos.
+    if (caiu && !fimItem) { const idP = W.id; W.parcial = (acum ? sep(acum).chat + '\n\n' : '') + '⏳ A conexão caiu. O ATLAS continua escrevendo; estou buscando a resposta…'; try { vivo({ chat: W.parcial, doc: W.parcialDoc }); } catch (_) {}
+      for (let t = 0; t < 36 && !fimItem && W.id === idP; t++) { await new Promise(r => setTimeout(r, 5000));
+        try { const it = (await api('atlas_obter', { id: idP })).item, c = (it && it.conversa) || []; if (c.length >= n0 + 2 && c[c.length - 1].papel === 'atlas') { fimItem = it; erro = null; } } catch (_) {} }
+      if (!fimItem) erro = 'a conexão caiu e a resposta não chegou em 3 minutos.'; }
     W.ocupado = false; W.parcial = ''; W.parcialDoc = null;
     if (fimItem) W.item = fimItem; else { try { W.item = (await api('atlas_obter', { id: W.id })).item; } catch (_) {} }
     if (erro) { nota(erro, 'error'); const it = W.item; if (it && it.conversa) it.conversa = it.conversa.concat({ papel: 'atlas', texto: 'Não consegui responder: ' + erro + ' Tente de novo.', em: new Date().toISOString() }); }

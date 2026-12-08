@@ -81,8 +81,12 @@ async function handler(req, res) {
         if (action === 'atlas_restaurar') return res.status(200).json({ success: true, item: await AT.restaurar(req.body, login, admin) });
         if (action === 'atlas_conversar') { // v3.591: chat em fluxo (SSE) — o texto aparece enquanto o ATLAS escreve
           let aberto = false; const emitir = ev => { if (!aberto) { aberto = true; res.status(200); res.setHeader('Content-Type', 'text/event-stream; charset=utf-8'); res.setHeader('Cache-Control', 'no-cache, no-transform'); res.setHeader('X-Accel-Buffering', 'no'); if (res.flushHeaders) res.flushHeaders(); } res.write('data: ' + JSON.stringify(ev) + '\n\n'); };
-          try { await AT.conversar(req.body, login, admin, (sys, msgs, mx, onD) => claudeChat(sys, msgs, mx, onD), emitir); if (!aberto) emitir({ tipo: 'fim' }); return res.end(); }
-          catch (e) { if (!aberto) return res.status(e.status || 500).json({ success: false, error: e.message }); emitir({ tipo: 'erro', erro: e.message }); return res.end(); }
+          // v3.729: a conexão abre na hora e recebe um sinal a cada 8 s enquanto o ATLAS lê os dados e pensa — sem isso a rede do celular
+          // derrubava a conexão parada e a tela mostrava "network error". O sinal é um comentário do fluxo (a tela ignora).
+          const abrir = () => { if (aberto) return; aberto = true; res.status(200); res.setHeader('Content-Type', 'text/event-stream; charset=utf-8'); res.setHeader('Cache-Control', 'no-cache, no-transform'); res.setHeader('X-Accel-Buffering', 'no'); if (res.flushHeaders) res.flushHeaders(); };
+          let pulso = null; try { abrir(); res.write(': aberto\n\n'); pulso = setInterval(() => { try { res.write(': pulso\n\n'); } catch (_) {} }, 8000); } catch (_) {}
+          try { await AT.conversar(req.body, login, admin, (sys, msgs, mx, onD) => claudeChat(sys, msgs, mx, onD), ev => { try { emitir(ev); } catch (_) {} }); clearInterval(pulso); return res.end(); }
+          catch (e) { clearInterval(pulso); if (!aberto) return res.status(e.status || 500).json({ success: false, error: e.message }); try { emitir({ tipo: 'erro', erro: e.message }); } catch (_) {} return res.end(); }
         }
         if (action === 'atlas_agente_marketing') return res.status(200).json({ success: true, item: await AT.criarAgenteMarketing(login, admin) });
         if (action === 'atlas_agendar') return res.status(200).json({ success: true, item: await AT.agendar(req.body, login, admin) });
