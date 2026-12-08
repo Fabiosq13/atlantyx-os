@@ -2884,6 +2884,24 @@ async function campanhaCompleta({ forcar = false, onPasso = () => {}, ativarAnun
 }
 // v3.712: os posts que o agente gera (fila da autocampanha) viram CARDS no Kanban de marketing — antes o Kanban não recebia nada do agente.
 // Roda quando a tela do Kanban abre, a cada hora (junto com a conferência de publicação) e ao fim do ciclo diário. Só acrescenta e avança status.
+// ═══ v3.730: APAGAR OS POSTS FUTUROS DO AGENTE — pedido pelo fundador no chat do agente ("apague as campanhas agendadas dos próximos 14 dias").
+// aplicar=false só lista. aplicar=true apaga no Metricool, tira da fila e tira o card do Kanban. Se o Metricool recusar um post, ele FICA na fila
+// (não some daqui enquanto continua agendado lá). Só mexe no que o agente criou (a fila); posts agendados por outros caminhos não são tocados.
+async function apagarFuturos({ dias = 14, aplicar = false } = {}) {
+  const sql = await _filaTabela(), n = Math.max(1, Math.min(60, Number(dias) || 14)), hoje = _hojeSP(), ate = _addDias(hoje, n);
+  const agoraSP = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).replace(' ', 'T');
+  const rows = (await sql`SELECT id, data, hora, tipo, redes::text AS redes, status, metricool_id FROM autocampanha_fila WHERE data >= ${hoje} AND data <= ${ate} ORDER BY data, hora LIMIT 300`).filter(r => `${r.data}T${String(r.hora || '').slice(0, 5)}` > agoraSP);
+  const itens = rows.map(r => ({ id: r.id, data: r.data, hora: String(r.hora || '').slice(0, 5), tipo: r.tipo || 'post', redes: String(r.redes || '').replace(/[\[\]{}"\s]/g, ''), no_metricool: !!r.metricool_id, status: r.status }));
+  if (!aplicar) return { dias: n, ate, total: itens.length, no_metricool: itens.filter(i => i.no_metricool).length, itens };
+  const TOKEN = process.env.METRICOOL_USER_TOKEN, USERID = process.env.METRICOOL_USER_ID, BLOGID = process.env.METRICOOL_BLOG_ID, ok = [], falhas = [];
+  for (const r of rows) {
+    if (r.metricool_id) { if (!TOKEN || !USERID || !BLOGID) { falhas.push({ id: r.id, data: r.data, hora: String(r.hora).slice(0, 5), erro: 'credenciais do Metricool ausentes' }); continue; }
+      try { await mc(`/v2/scheduler/posts/${r.metricool_id}?userId=${USERID}&blogId=${BLOGID}`, TOKEN, 'DELETE'); } catch (e) { if (!/404|not found/i.test(String(e.message))) { falhas.push({ id: r.id, data: r.data, hora: String(r.hora).slice(0, 5), erro: String(e.message).substring(0, 140) }); continue; } } }
+    ok.push(r.id); }
+  if (ok.length) { await sql`DELETE FROM autocampanha_fila WHERE id = ANY(${ok})`;
+    try { const ids = new Set(ok.map(i => 'peca_auto_ag_' + i)), atual = await _kvMc('atx:kanban:pecas'); if (Array.isArray(atual)) { const novo = atual.filter(p => !ids.has(p.id)); if (novo.length !== atual.length) await _kvMc('atx:kanban:pecas', novo); } } catch (_) {} }
+  return { dias: n, ate, total: itens.length, apagados: ok.length, apagados_no_metricool: rows.filter(r => r.metricool_id && ok.includes(r.id)).length, falhas };
+}
 async function kanbanSincronizarFila({ dias = 21 } = {}) {
   const sql = await _filaTabela(), desde = _addDias(_hojeSP(), -Math.max(1, Math.min(60, Number(dias) || 21)));
   const rows = await sql`SELECT id, lote, data, hora, tipo, redes, texto, imagem_url, metricool_id, status, erro, angulo, tema, criado_em FROM autocampanha_fila WHERE data >= ${desde} AND texto IS NOT NULL ORDER BY data, hora LIMIT 400`;
@@ -2936,4 +2954,4 @@ function _relatorioCiclo(R, est) {
     `### O que foi feito hoje\n${R.passos.map(p => (p.ok ? '✓ ' : '✗ ') + p.t).join('\n')}`, `### Verba de mídia paga\nTeto R$ ${R.verba.teto}/mês · comprometido R$ ${R.verba.comprometido} · disponível R$ ${R.verba.disponivel} · hoje até R$ ${R.verba.dia}`, `### Riscos\n${L(est.riscos)}`].join('\n\n');
 }
 
-export { autoCampanhaSegunda, campanhaCompleta, verificarPublicacoes, _problemasFuturos, _estadoPost }; // v3.593: o agente de marketing do ATLAS roda o ciclo diário completo
+export { autoCampanhaSegunda, campanhaCompleta, verificarPublicacoes, _problemasFuturos, _estadoPost, apagarFuturos }; // v3.593: o agente de marketing do ATLAS roda o ciclo diário completo
