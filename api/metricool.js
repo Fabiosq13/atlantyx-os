@@ -695,7 +695,8 @@ async function arteOrganica({ texto = '', titulo = '', oferta = '', rede = 'link
   let d = null;
   try { const sys = 'Você é diretor de arte B2B da Atlantyx (dados, indicadores e IA para empresas médias e grandes; público: donos e C-levels). Cria a ARTE que acompanha um post de rede social: uma composição clara, com UMA mensagem, que faz o executivo parar no feed. Responde só JSON.';
     const usr = `POST:\n${String(texto).substring(0, 1500)}\nOFERTA DA CAMPANHA (vai na faixa de baixo, com QR code para a página): ${ofTxt}
-Escolha o LAYOUT que melhor conta ESTE post (evite repetir: ${ult.join(', ') || 'nenhum'}):
+Escolha o LAYOUT. O PREFERIDO é "oferta" (modelo de anúncio que converte): use-o sempre que ele NÃO tiver sido o último usado; nos demais casos escolha o que melhor conta ESTE post (últimos usados: ${ult.join(', ') || 'nenhum'}):
+- oferta: {"titulo":"manchete apoiada na OFERTA, até 80 car., falando da empresa do leitor (ex.: Onde a **IA gera resultado** na sua empresa?) — sem caso de cliente e sem número","apoio":"convite direto, até 80 car., com **sua empresa** em destaque","itens":["3 ou 4 ÁREAS da empresa ligadas ao post, 1 ou 2 palavras cada (ex.: Vendas, Financeiro, Operações)"],"cta":"texto do botão, até 34 car., verbo na 1ª pessoa (ex.: Receber meu Mapa de Oportunidades)"}
 - pergunta: {"titulo":"pergunta provocadora, até 90 caracteres","apoio":"1 frase, até 110"}
 - lista: {"titulo":"até 70 car. (ex.: 3 sinais de que…)","itens":["3 ou 4 itens, até 45 car. cada"]}
 - antes_depois: {"titulo":"até 60","antes":["3 itens, até 34 car."],"depois":["3 itens, até 34 car."]}
@@ -706,7 +707,7 @@ Escolha o LAYOUT que melhor conta ESTE post (evite repetir: ${ult.join(', ') || 
 Regras: marque com **asteriscos duplos** 1 a 3 trechos do título/citação (a dor e o ganho). Português do Brasil, linguagem de negócio, sem termo técnico (ETL, pipeline, dashboard, BI), sem cliente, sem número de resultado inventado.
 Devolva JSON: {"layout":"…", …campos do layout…, "tag":"tema em 2 a 3 palavras", "oferta_titulo":"a oferta em até 50 car. com **destaque**", "oferta_sub":"como/quando recebe, até 55 car. — a entrega é por e-mail e WhatsApp em 1 dia útil"}`;
     d = JSON.parse(String(await _claudeAuto(sys, usr, 700)).replace(/```json|```/g, '').trim()); } catch (e) { console.warn('[arte organica] IA:', e.message); }
-  if (!d || !d.layout) d = { layout: 'pergunta', titulo: '**' + String(titulo || String(texto).split(/\n|[.!?]\s/)[0] || 'Sua empresa decide com o número certo?').replace(/\*/g, '').substring(0, 80) + '**', tag: 'Dados e decisão' };
+  if (!d || !d.layout) d = { layout: 'oferta', titulo: 'Onde a **IA gera resultado** na sua empresa?', apoio: 'Descubra as oportunidades na **sua empresa** e quais priorizar.', itens: ['Vendas', 'Financeiro', 'Operações', 'Atendimento'], cta: 'Receber meu Mapa de Oportunidades', tag: 'IA nos negócios' };   // v3.727: sem resposta da IA, sai o modelo de oferta
   if (!d.oferta_titulo) d.oferta_titulo = OF.titulo ? '**' + OF.titulo + '**' : '**Mapa de Oportunidades com IA**, grátis';
   d.oferta_sub = _canalOferta(d.oferta_sub || OF.sub || 'por e-mail e WhatsApp em 1 dia útil').substring(0, 60);
   const url_qr = lpUrl({ rede, campanha, curto: true });
