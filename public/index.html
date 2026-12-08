@@ -27429,7 +27429,16 @@ function _patTelaFake(ctx, x, y, w, h) {
   [1, 0.78, 0.56, 0.36].forEach((f, i) => { const bw = fw * 0.8 * f; ctx.fillStyle = ['#2a78d6', '#3591e6', '#22b3a3', '#1baf7a'].at(i); ctx.fillRect(fx + (fw - bw) / 2, gy + gh * (0.18 + i * 0.19), bw, gh * 0.14); });
 }
 // v3.343: o desenho da arte virou função própria — usada na criação e na troca de arte de uma campanha no ar
+// v3.728: a arte do anúncio pago passa a usar o modelo "oferta" (manchete apoiada na oferta, painel ilustrativo por área e botão de chamada),
+// o mesmo dos posts orgânicos, sem QR code. Se o servidor não responder, cai no desenho anterior (manchete + benefícios + tela do sistema).
 async function _patArteDesenhar(man, ben) {
+  try {
+    const r = await fetch('/api/media', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'arte_organica', payload: { dados: { layout: 'oferta', titulo: String(man || '').substring(0, 110), apoio: 'Descubra as oportunidades na **sua empresa** e quais priorizar.', itens: ['Vendas', 'Financeiro', 'Operações', 'Atendimento'], cta: 'Receber meu Mapa de Oportunidades', tag: 'IA nos negócios' }, url_qr: '', paleta: 'petroleo', variacao: Math.floor(Math.random() * 1000), origem: 'arte-anuncio' } }) });
+    const d = await r.json(); if (r.ok && d.success && d.url) { const b = await (await fetch(d.url)).blob(); if (b && b.size > 5000) return b; }
+  } catch (_) {}
+  return _patArteDesenharAntigo(man, ben);
+}
+async function _patArteDesenharAntigo(man, ben) {
     try { await Promise.all(['300 60px Montserrat', '800 60px Montserrat', '400 30px Montserrat', '700 30px Montserrat', '600 30px Montserrat'].map(f => document.fonts.load(f))); } catch (_) {}
     if (!window._patLogoImg) await new Promise(r => { const im = new Image(); im.onload = () => { window._patLogoImg = im; r(); }; im.onerror = r; im.src = '/logo-atlantyx-branco.png'; setTimeout(r, 4000); }); // v3.320
     const W = 1080, H = 1080, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const ctx = cv.getContext('2d');
@@ -38040,7 +38049,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.727] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.728] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -38056,7 +38065,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.727';
+window.__ATX_BUILD_ID__ = 'ATX-v3.728';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 // v3.690: vale também depois do login (quando o perfil é aplicado) — só enquanto o usuário ainda não navegou por conta própria
 window._abrirCasa = () => { try { if (window._casaFeita || !/^#?$/.test(location.hash) || !document.getElementById('page-dash')?.classList.contains('active')) return; if (typeof _navHist !== 'undefined' && _navHist.length) return; const d = window._telaCasa ? window._telaCasa() : 's0assuntos'; if (d !== 'dash') { nav(d, document.querySelector('.sbi[onclick*="\'' + d + '\'"]')); if (document.getElementById('page-' + d)?.classList.contains('active')) { window._casaFeita = true; try { _navHist.length = 0; } catch (_) {} } } } catch (_) {} };
