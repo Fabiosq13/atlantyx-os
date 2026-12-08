@@ -695,7 +695,7 @@ async function arteOrganica({ texto = '', titulo = '', oferta = '', rede = 'link
   let d = null;
   try { const sys = 'Você é diretor de arte B2B da Atlantyx (dados, indicadores e IA para empresas médias e grandes; público: donos e C-levels). Cria a ARTE que acompanha um post de rede social: uma composição clara, com UMA mensagem, que faz o executivo parar no feed. Responde só JSON.';
     const usr = `POST:\n${String(texto).substring(0, 1500)}\nOFERTA DA CAMPANHA (vai na faixa de baixo, com QR code para a página): ${ofTxt}
-Escolha o LAYOUT. O PREFERIDO é "oferta" (modelo de anúncio que converte): use-o sempre que ele NÃO tiver sido o último usado; nos demais casos escolha o que melhor conta ESTE post (últimos usados: ${ult.join(', ') || 'nenhum'}):
+Escolha o LAYOUT. O layout é SEMPRE "oferta" (modelo de anúncio que converte, decisão do fundador em 08/12/2026). Os outros layouts abaixo estão listados só como referência e NÃO devem ser escolhidos. Varie a manchete, o convite, as áreas e o texto do botão de um post para o outro:
 - oferta: {"titulo":"manchete apoiada na OFERTA, até 80 car., falando da empresa do leitor (ex.: Onde a **IA gera resultado** na sua empresa?) — sem caso de cliente e sem número","apoio":"convite direto, até 80 car., com **sua empresa** em destaque","itens":["3 ou 4 ÁREAS da empresa ligadas ao post, 1 ou 2 palavras cada (ex.: Vendas, Financeiro, Operações)"],"cta":"texto do botão, até 34 car., verbo na 1ª pessoa (ex.: Receber meu Mapa de Oportunidades)"}
 - pergunta: {"titulo":"pergunta provocadora, até 90 caracteres","apoio":"1 frase, até 110"}
 - lista: {"titulo":"até 70 car. (ex.: 3 sinais de que…)","itens":["3 ou 4 itens, até 45 car. cada"]}
@@ -708,6 +708,10 @@ Regras: marque com **asteriscos duplos** 1 a 3 trechos do título/citação (a d
 Devolva JSON: {"layout":"…", …campos do layout…, "tag":"tema em 2 a 3 palavras", "oferta_titulo":"a oferta em até 50 car. com **destaque**", "oferta_sub":"como/quando recebe, até 55 car. — a entrega é por e-mail e WhatsApp em 1 dia útil"}`;
     d = JSON.parse(String(await _claudeAuto(sys, usr, 700)).replace(/```json|```/g, '').trim()); } catch (e) { console.warn('[arte organica] IA:', e.message); }
   if (!d || !d.layout) d = { layout: 'oferta', titulo: 'Onde a **IA gera resultado** na sua empresa?', apoio: 'Descubra as oportunidades na **sua empresa** e quais priorizar.', itens: ['Vendas', 'Financeiro', 'Operações', 'Atendimento'], cta: 'Receber meu Mapa de Oportunidades', tag: 'IA nos negócios' };   // v3.727: sem resposta da IA, sai o modelo de oferta
+  // v3.731: toda arte do agente sai no modelo "oferta". Se a IA devolver outro layout, a manchete é aproveitada e o resto vem do padrão.
+  if (d.layout !== 'oferta') d = { ...d, layout: 'oferta', titulo: String(d.titulo || d.citacao || 'Onde a **IA gera resultado** na sua empresa?').substring(0, 110), apoio: 'Descubra as oportunidades na **sua empresa** e quais priorizar.', itens: null, cta: null };
+  if (!Array.isArray(d.itens) || d.itens.length < 3 || d.itens.some(x => String(x).replace(/\*/g, '').length > 22)) d.itens = ['Vendas', 'Financeiro', 'Operações', 'Atendimento'];
+  if (!d.cta || String(d.cta).length > 40) d.cta = 'Receber meu Mapa de Oportunidades';
   if (!d.oferta_titulo) d.oferta_titulo = OF.titulo ? '**' + OF.titulo + '**' : '**Mapa de Oportunidades com IA**, grátis';
   d.oferta_sub = _canalOferta(d.oferta_sub || OF.sub || 'por e-mail e WhatsApp em 1 dia útil').substring(0, 60);
   const url_qr = lpUrl({ rede, campanha, curto: true });
@@ -2739,7 +2743,8 @@ function _problemasFuturos(fut) {
     if ((p.providers || []).some(x => /instagram/i.test(x.network)) && !(p.media || p.medias || []).length) out.push({ id: String(p.id), tipo: 'sem imagem (Instagram exige)', detalhe: q }); }
   return out;
 }
-async function campanhaCompleta({ forcar = false, onPasso = () => {}, ativarAnuncio = false } = {}) {
+async function campanhaCompleta({ forcar = false, onPasso = () => {}, ativarAnuncio = false, dias = 0 } = {}) {   // v3.731: dias > 0 = gerar para os próximos N dias (pedido no chat do agente)
+  const DIAS_PEDIDOS = Math.max(0, Math.min(14, Math.floor(Number(dias) || 0)));
   const hojeSP = _hojeSP(), ult = await _kvMc('mkt:camp_completa').catch(() => null);
   if (!forcar && ult?.data === hojeSP && !ult.erro) return { pulado: 'já rodou hoje', ...ult };
   await _kvMc('mkt:camp_completa', { data: hojeSP, iniciado_em: new Date().toISOString() }).catch(() => {});
@@ -2828,8 +2833,8 @@ async function campanhaCompleta({ forcar = false, onPasso = () => {}, ativarAnun
     // 7) as 3 campanhas do dia: cadastra e agenda cada uma num horário livre
     const doDia = (est.campanhas_do_dia || []).slice(0, CAMPANHAS_POR_DIA); let slots = [];
     try {
-      const sql = await _filaTabela().catch(() => null); let alvo = hojeSP, faltam = CAMPANHAS_POR_DIA, ultimoResumo = '', diasFeitos = 0; const DIAS_GERAR = 2;   // v3.716: hoje + o próximo dia com vaga
-      for (let d = 0; d <= 6; d++) {
+      const sql = await _filaTabela().catch(() => null); let alvo = hojeSP, faltam = CAMPANHAS_POR_DIA, ultimoResumo = '', diasFeitos = 0; const DIAS_GERAR = DIAS_PEDIDOS || 2;   // v3.716: hoje + o próximo dia com vaga · v3.731: ou os N dias pedidos
+      for (let d = 0; d <= (DIAS_PEDIDOS ? DIAS_PEDIDOS + 4 : 6); d++) {
         alvo = _addDias(hojeSP, d); let ja = 0; try { ja = sql ? (await sql`SELECT COUNT(*)::int AS n FROM autocampanha_fila WHERE data = ${alvo} AND status <> 'falhou' AND COALESCE(tipo, 'post') <> 'story'`)[0]?.n || 0 : 0; } catch (_) {}
         faltam = Math.max(0, CAMPANHAS_POR_DIA - ja); if (!faltam) { if (d === 0) passo(true, `Hoje já foram geradas as ${CAMPANHAS_POR_DIA} campanhas do dia`); continue; }
         const { plano } = await autoCampanhaPlanejar({ dias: 1, horarios: HORARIOS_CANDIDATOS, data_inicio: alvo }); ultimoResumo = plano.resumo;
