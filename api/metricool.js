@@ -2172,7 +2172,8 @@ Evite repetir o mesmo ângulo de outros posts da semana.${trilha ? '\n' + briefi
       const temLi = redesAlvo.some(r => /linkedin/i.test(r));
       // v3.717: UMA chamada padrão no fim de todo post (antes saíam duas, uma delas com o endereço comprido e cheio de códigos)
       j.texto = String(j.texto).replace(/\n*👉[^\n]*$/g, '').replace(/o link est[áa] no primeiro coment[áa]rio\.?/i, '').replace(/\n*Comente [A-ZÇÃÓ]+ que[^\n]*/g, '').trim()
-        + `\n\n👉 Receba grátis o Mapa de Oportunidades com IA da sua empresa, por e-mail e WhatsApp: ${lpUrl({ rede: 'social', campanha: `${slot.data}_${slot.hora.replace(':', '')}`, curto: true }).replace(/^https?:\/\//, '')}`;
+        + `\n\n👉 Receba grátis o Mapa de Oportunidades com IA da sua empresa, por e-mail e WhatsApp: ${lpUrl({ rede: 'social', campanha: `${slot.data}_${slot.hora.replace(':', '')}`, curto: true }).replace(/^https?:\/\//, '')}`
+        + (temIg ? '\n📲 No Instagram: toque no link da bio ou aponte a câmera para o QR code da imagem.' : '');   // v3.726: no Instagram o link da legenda não é clicável
       if (false && temIg) {
         const utmIg = new URLSearchParams({ ...Object.fromEntries(utm), utm_source: 'instagram' });
         j.link_instagram = `${base}/captura.html?${utmIg.toString()}`;
