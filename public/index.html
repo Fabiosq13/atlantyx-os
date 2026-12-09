@@ -904,6 +904,72 @@ body.mn2 .mn-grupo-top{margin:2px 0 6px 6px;padding:2px 0 6px;border-bottom:1px 
 body.mn2 .mn-grupo-top .mn-rot{padding:6px 10px 2px;}
 body.mn2 .sbm.mn-g{margin:1px 0;font-size:11.5px;font-weight:600;}
 body.mn2 .sb-nav.mn-buscando .mn-fora,body.mn2 .sb-nav.mn-buscando .mn-secao,body.mn2 .sb-nav.mn-buscando .sg-sub,body.mn2 .sb-nav.mn-buscando .mn-grupo-top{display:none!important;}
+/* ── v3.733: MENU LATERAL E BARRA DO TOPO NA IDENTIDADE DA TELA INÍCIO (fundo claro, tinta #0B1B21, petróleo, ciano e menta, Montserrat,
+   cartões brancos arredondados e item ativo em pílula escura). Vale nos dois temas: o tema escuro continua valendo para o miolo das telas. ── */
+body.mn2 .sb,body.mn2 .topbar{--bg:#F1F7F8;--bg2:#FFFFFF;--bg3:#F1F7F8;--bg4:#EEF8FA;--bd:#DCE8EB;--bd2:#CFE0E4;--t1:#0B1B21;--t2:#5E7480;--t3:#8AA0A9;--blue:#00708A;--b2:rgba(0,196,204,.14);--gold:#A16207;--green:#047857;--g2:#DDFBEF;--red:#B42318;--r2:#FDE7E4;--pu:#0B1B21;--or:#00708A;
+  font-family:Montserrat,system-ui,sans-serif;color:#0B1B21;}
+body.mn2:not(.sb-fechado){--SB:256px;}
+body.mn2.sb-fechado .sb{width:256px;}
+body.mn2.sb-aberto #sbAba{left:min(256px,calc(100vw - 24px));}
+body.mn2 #sbAba{background:#fff;border-color:#DCE8EB;color:#0B1B21;}
+body.mn2 .sb{background:#F1F7F8;border-right:1px solid #DCE8EB;}
+body.mn2 .sb .logo-escuro{display:none!important;}
+body.mn2 .sb .logo-claro{display:flex!important;align-items:center;gap:8px;white-space:nowrap;}
+body.mn2 .sb-logo{background:#fff;border-bottom:1px solid #DCE8EB;padding:16px 16px 12px;}
+body.mn2 .sb-sub{font-family:Montserrat,sans-serif;font-size:10px;font-weight:600;letter-spacing:.2px;text-transform:none;color:#5E7480;padding-left:0;margin-top:6px;}
+body.mn2 #sbUsuario{background:#fff;border-bottom:1px solid #DCE8EB;color:#0B1B21;}
+body.mn2 .sb-nav{padding:12px 10px 16px;}
+body.mn2 .sbi,body.mn2 .sbm,body.mn2 .sg-hd .sg-lbl,body.mn2 .mn-secao,body.mn2 .mn-rot,body.mn2 .sg-body .sg-sub,body.mn2 .mn-busca input{font-family:Montserrat,system-ui,sans-serif;}
+body.mn2 .sbi{margin:2px 0;padding:9px 12px;border-radius:14px;font-size:12.5px;font-weight:700;color:#0B1B21;}
+body.mn2 .sbi:hover{background:#EEF8FA;color:#0B1B21;}
+body.mn2 .sbi.active,body.mn2 .sbi.s1.active,body.mn2 .sbi.s2.active,body.mn2 .sbi.s3.active,body.mn2 .sbi.s7.active,body.mn2 .sbi.ei.active{background:#0B1B21!important;color:#fff!important;font-weight:700;box-shadow:0 10px 26px rgba(10,30,36,.22);border-left:0!important;}
+body.mn2 .sbi.mn-fixo{border-radius:30px;padding:10px 16px;font-size:13px;font-weight:800;background:#fff;border:1px solid #DCE8EB;margin:0 0 6px;}
+body.mn2 .sbi.mn-fixo:hover{background:#EEF8FA;}
+body.mn2 .sb-nav > .sbi:not(.mn-fixo){margin:4px 0!important;padding:10px 14px;border-radius:14px;background:#fff;border:1px solid #DCE8EB;font-weight:800!important;font-size:12.5px;}
+body.mn2 .mn-busca{padding:4px 0 8px;}
+body.mn2 .mn-busca input{border:1.5px solid #CFE0E4;border-radius:22px;background:#fff;padding:10px 16px;font-size:12.5px;font-weight:600;color:#0B1B21;}
+body.mn2 .mn-busca input::placeholder{color:#8AA0A9;font-weight:600;}
+body.mn2 .mn-busca input:focus{border-color:#0B1B21;box-shadow:0 0 0 5px rgba(0,196,204,.16);}
+body.mn2 .mn-fav{background:rgba(255,255,255,.93);border:1px solid #DCE8EB;border-radius:20px;box-shadow:0 10px 30px rgba(0,70,80,.06);padding:8px 8px 6px;margin:2px 0 6px;}
+body.mn2 .mn-fav:empty{display:none;}
+body.mn2 .mn-rot{font-size:12px;font-weight:800;color:#0B1B21;padding:4px 8px 6px;}
+body.mn2 .sbm{margin:1px 0;padding:7px 8px;border-radius:14px;font-size:12.5px;font-weight:700;color:#0B1B21;display:flex;align-items:center;gap:10px;}
+body.mn2 .sbm:hover,body.mn2 .sbm:focus-visible{background:#EEF8FA;}
+body.mn2 .sbm.mn-top::before{content:'';width:9px;height:9px;border-radius:50%;flex:none;margin:0;background:linear-gradient(135deg,#00C4CC,#00FCA8);}
+body.mn2 .mn-secao{border-top:0;margin-top:10px;padding:12px 8px 6px;font-size:11.5px;font-weight:800;letter-spacing:0;color:#5E7480;}
+body.mn2 .sg-hd{margin:4px 0;padding:10px 12px;border-radius:14px;background:#fff;border:1px solid #DCE8EB;gap:10px;}
+body.mn2 .sg-hd:hover{background:#EEF8FA;}
+body.mn2 .sg-hd .sg-lbl,body.mn2 .sg-fundador .sg-lbl{font-size:12.5px;font-weight:800;color:#0B1B21;}
+body.mn2 .sg-hd .sg-arr{color:#5E7480;}
+body.mn2 .sg-hd:has(+ .sg-body:not(.closed)),body.mn2 .sb-nav.mn-plan-aberto .mn-super{background:#0B1B21;border-color:#0B1B21;box-shadow:0 10px 26px rgba(10,30,36,.2);}
+body.mn2 .sg-hd:has(+ .sg-body:not(.closed)) .sg-lbl,body.mn2 .sb-nav.mn-plan-aberto .mn-super .sg-lbl{color:#fff;}
+body.mn2 .sg-hd:has(+ .sg-body:not(.closed)) .sg-arr,body.mn2 .sb-nav.mn-plan-aberto .mn-super .sg-arr,body.mn2 .sb-nav.mn-plan-aberto .mn-super .mn-qt{color:#00FCA8;}
+body.mn2 .mn-qt{font-size:10.5px;font-weight:700;color:#00708A;}
+body.mn2 .sg-body{margin:0 0 0 6px;border-left:0;}
+body.mn2 .sg-body:not(.closed){background:rgba(255,255,255,.93);border:1px solid #DCE8EB;border-radius:18px;margin:4px 0 8px;padding:6px;box-shadow:0 10px 30px rgba(0,70,80,.06);}
+body.mn2 .sg-body .sbi{margin:1px 0;padding:7px 10px;font-size:12px;font-weight:600;border-radius:12px;}
+body.mn2 .sg-body .sg-sub{font-size:11px;font-weight:800;color:#00708A;padding:10px 10px 3px;}
+body.mn2 .mn-grupo-top{margin:0 0 6px;padding:0 0 6px;border-bottom:1px solid #DCE8EB;}
+body.mn2 .mn-grupo-top .mn-rot{font-size:11px;color:#00708A;padding:6px 10px 2px;}
+body.mn2 .sbm.mn-g{font-weight:800;font-size:12px;padding:7px 10px;}
+body.mn2 .sg-hd.mn-plan{margin:3px 0 3px 12px;padding:8px 12px;}
+body.mn2 .sg-hd.mn-plan .sg-lbl{font-weight:700;font-size:12px;}
+body.mn2 .sg-body.mn-plan:not(.closed){margin-left:12px;}
+body.mn2 .sb-nav .nbx[id]{font-family:Montserrat,sans-serif;font-weight:800;font-size:10px;border-radius:20px;padding:1px 8px;background:#0B1B21;color:#fff;}
+body.mn2 .sbi.active .nbx[id]{background:#00FCA8;color:#04342A;}
+body.mn2 .sb-foot{background:#fff;border-top:1px solid #DCE8EB;padding:10px 16px;font-family:Montserrat,sans-serif;}
+body.mn2 .sb-foot .sf{font-size:10.5px;font-weight:600;color:#5E7480;}
+body.mn2 .mn-conex summary{font-size:10.5px;font-weight:700;color:#00708A;}
+body.mn2 .topbar{background:#fff;border-bottom:1px solid #DCE8EB;height:54px;padding:0 20px;gap:10px;}
+body.mn2 .topbar .tb-t{font-family:Montserrat,sans-serif;font-size:14px;font-weight:800;color:#0B1B21;letter-spacing:-.2px;}
+body.mn2 .topbar .tb-bc{font-family:Montserrat,sans-serif;font-size:11.5px;font-weight:600;color:#5E7480;}
+body.mn2 .topbar .btn{font-family:Montserrat,sans-serif;font-weight:700;font-size:11.5px!important;border-radius:20px;padding:7px 14px!important;background:#fff;border:1px solid #DCE8EB;color:#0B1B21;}
+body.mn2 .topbar .btn:hover{background:#EEF8FA;}
+body.mn2 .topbar #tbInicio{background:#0B1B21;border-color:#0B1B21;color:#fff;}
+body.mn2 .topbar .live-badge{font-family:Montserrat,sans-serif;font-weight:800;font-size:10.5px;letter-spacing:0;background:#DDFBEF;color:#047857;border:0;border-radius:20px;padding:6px 12px;}
+body.mn2 .topbar .live-badge .live-dot{background:#047857;}
+body.mn2 .topbar .tb-menu{border-radius:20px;border:1px solid #DCE8EB;color:#0B1B21;background:#fff;}
+body.mn2 .topbar #atxUsuario{font-family:Montserrat,sans-serif;font-weight:600;color:#5E7480!important;}
 /* ── DIVISORES E SUB-LABELS DO MENU ─────────────────────── */
 .sg-divisor{font-family:var(--M);font-size:9px;letter-spacing:2px;text-transform:uppercase;
   padding:10px 12px 4px;color:var(--t2);margin-top:4px;position:relative;}
@@ -38089,7 +38155,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.732] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.733] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -38105,7 +38171,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.732';
+window.__ATX_BUILD_ID__ = 'ATX-v3.733';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 // v3.690: vale também depois do login (quando o perfil é aplicado) — só enquanto o usuário ainda não navegou por conta própria
 window._abrirCasa = () => { try { if (window._casaFeita || !/^#?$/.test(location.hash) || !document.getElementById('page-dash')?.classList.contains('active')) return; if (typeof _navHist !== 'undefined' && _navHist.length) return; const d = window._telaCasa ? window._telaCasa() : 's0assuntos'; if (d !== 'dash') { nav(d, document.querySelector('.sbi[onclick*="\'' + d + '\'"]')); if (document.getElementById('page-' + d)?.classList.contains('active')) { window._casaFeita = true; try { _navHist.length = 0; } catch (_) {} } } } catch (_) {} };
@@ -38160,6 +38226,6 @@ async function verificarSaude() {
 </script>
 
 <!-- v3.732: menu lateral reorganizado (seções, busca, mais usados) — camada sobre o menu existente -->
-<script src="/menu-ui.js?v=3732"></script>
+<script src="/menu-ui.js?v=3733"></script>
 </body>
 </html>

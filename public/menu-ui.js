@@ -62,6 +62,7 @@
     nav0.querySelectorAll('.sbi').forEach(x => { if (!x.title) x.title = rotulo(x); });
     // rodapé: versão e chave da IA à vista; as conexões ficam recolhidas
     try { const ft = document.querySelector('.sb .sb-foot'), sf = ft ? Array.from(ft.querySelectorAll(':scope > .sf')) : []; if (sf.length > 3) { const d = document.createElement('details'); d.className = 'mn-conex'; d.innerHTML = '<summary>Conexões e uso da IA</summary>'; ft.insertBefore(d, sf[1]); sf.slice(1).forEach(x => d.appendChild(x)); } } catch (_) {}
+    const sub = document.querySelector('.sb .sb-sub'); if (sub) sub.textContent = 'Sistema operacional da Atlantyx';
     document.body.classList.add('mn2');
     busca.querySelector('input').addEventListener('input', e => filtrar(e.target.value));
     busca.querySelector('input').addEventListener('keydown', e => { if (e.key === 'Escape') { e.target.value = ''; filtrar(''); } if (e.key === 'Enter') { const p = Array.from(nav0.querySelectorAll('.sg-body .sbi, .sbi.mn-fixo')).find(x => !x.classList.contains('mn-fora') && visivel(x)); if (p) p.click(); } });
