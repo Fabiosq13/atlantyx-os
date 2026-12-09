@@ -3,6 +3,7 @@ import { liUsarKv, liStatus, liUrlConectar, liCallback, liCriar, liEstado, liPer
 import { linhasMeta, SCHEMA_META, listaObter, listaGravar } from '../lib/publico-lista.js'; // v3.239
 import { K_VIGENTE as K_PLANO_VIGENTE, escolherTrilha, briefingTrilha, trilhasCampanha } from '../lib/plano-estrategico.js'; // v3.240
 import { RE_CONTEUDO_FORA_ICP } from '../lib/icp.js';
+import { candidatoReparo, planoReparo, registrar as _reparoRegistrar, limiteSP as _reparoLimite } from '../lib/fila-reparo.js'; // v3.739
 import { META_CARGOS, classificarCargo as _clsCargo } from '../lib/icp.js';
 import { ICP_TEXTO, ICP_VERSAO, META_IDADE_MIN, META_IDADE_MAX, META_INTERESSES, META_COMPORT, META_SETOR, META_EXCLUIR } from '../lib/icp.js';
 // api/metricool.js
@@ -1717,7 +1718,7 @@ async function filaProcessar({ lote } = {}) {
       try { await sql`UPDATE autocampanha_fila SET imagem_prompt = ${p.imagem_prompt || null} WHERE id = ${it.id}`; } catch (_) {}
       await sql`UPDATE autocampanha_fila SET texto = ${p.texto}, angulo = ${p.angulo || null}, oferta = ${p.oferta || null}, link = ${p.link || null},
         comentario = ${p.comentario || null}, link_instagram = ${p.link_instagram || null}, link_bio = ${p.link_bio || null},
-        etapa = ${prox}, status = ${prox === 'fim' ? 'pronto' : 'pendente'}, erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`;
+        etapa = ${prox}, status = ${prox === 'fim' ? 'pronto' : 'pendente'}, erro = NULL, tentativas = 0, atualizado_em = NOW() WHERE id = ${it.id}`;   // v3.739: as tentativas do texto não contam contra a imagem
       return { id: it.id, etapa: 'texto', ok: true, proxima: prox };
     }
     if (it.etapa === 'imagem') {
@@ -1725,7 +1726,8 @@ async function filaProcessar({ lote } = {}) {
       // v2.72: a cena vem do próprio post (escrita pela IA junto com o texto). Sem ela, deriva do
       // texto do post — nunca mais só do "ângulo" em 3 palavras, que deixava o Ideogram inventar.
       // v3.483: arte no padrão do anúncio pago (manchete + benefícios + tela do sistema); só cai na foto do Ideogram se a arte falhar
-      try { const ar = await arteOrganica({ texto: it.texto, rede: (Array.isArray(it.redes) ? it.redes[0] : String(it.redes || '').replace(/[{}"]/g, '').split(',')[0]) || 'linkedin', campanha: 'auto-' + it.data });
+      try { const pedir = () => arteOrganica({ texto: it.texto, rede: (Array.isArray(it.redes) ? it.redes[0] : String(it.redes || '').replace(/[{}"]/g, '').split(',')[0]) || 'linkedin', campanha: 'auto-' + it.data });
+        let ar; try { ar = await pedir(); } catch (e1) { console.warn('[autocampanha] arte falhou, tentando de novo:', e1.message); await new Promise(r => setTimeout(r, 1500)); ar = await pedir(); }   // v3.739: uma falha passageira não derruba mais a arte
         const prox = it.apenas_rascunho ? 'fim' : 'agendar';
         await sql`UPDATE autocampanha_fila SET imagem_url = ${ar.url}, etapa = ${prox}, status = ${prox === 'fim' ? 'pronto' : 'pendente'}, erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`;
         return { id: it.id, etapa: 'imagem', ok: true, proxima: prox, arte: 'padrao' };
@@ -2238,11 +2240,12 @@ async function handler(req, res) {
   if (req.method === 'GET' && req.query?.cron === 'fila') {
     // v3.237: UM passo por chamada (dois passos + guardiões passavam dos 60 s e a função era cortada no meio)
     try { const t0 = Date.now(); const out = [await filaProcessar({})];
-      let icp = null, icpConteudo = null, leads = null, avisoFila = null;
+      let icp = null, icpConteudo = null, leads = null, avisoFila = null, reparo = null;
       if (out[0].ocioso) {
         try { avisoFila = await filaAvisarConclusao(); } catch (e) { avisoFila = { erro: e.message }; } // v3.584
+        try { reparo = await filaRepararImagem({}); } catch (e) { reparo = { erro: e.message }; }   // v3.739: post futuro sem imagem é consertado sozinho (1 por minuto livre)
         // leads que ficaram sem processar (aba fechada antes do 2º passo) — 1 por minuto
-        try { const { processarLeadsPendentes, reabordarLeadsPendentes } = await import('./lead-capture.js'); leads = await processarLeadsPendentes({ limite: 1 });
+        if (!(reparo && !reparo.nada)) try { const { processarLeadsPendentes, reabordarLeadsPendentes } = await import('./lead-capture.js'); leads = await processarLeadsPendentes({ limite: 1 });
           if (!leads?.processados) { const r = await reabordarLeadsPendentes({ limite: 1 }); if (r.processados) leads = { ...leads, reabordados: r.itens }; } } catch (e) { leads = { erro: e.message }; } // v3.396
         if (!leads?.processados) { // v3.234/v3.235: guardiões do ICP (anúncios de hora em hora; conteúdo: 1 item por minuto livre)
           try { icp = await _icpGuardiao(); } catch (e) { icp = { erro: e.message }; }
@@ -2257,7 +2260,7 @@ async function handler(req, res) {
             const imgs = await corrigirImagensAgendadas({ dias: 30, aplicar: true }).catch(e => ({ erro: e.message }));
             agendados = { links: { feitos: links.feitos?.length ?? links.erro, falhas: links.falhas?.length }, imagens: { corrigidos: imgs.corrigidos ?? imgs.erro, afetados: imgs.afetados?.length } };
             await sql`INSERT INTO kv_store (key, value, updated_at) VALUES (${k}, ${JSON.stringify({ em: new Date().toISOString(), ...agendados })}, NOW()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`; } } catch (e) { agendados = { erro: e.message }; } }
-      return res.status(200).json({ success: true, passos: out, aviso_fila: avisoFila, leads, icp, icp_conteudo: icpConteudo, agendados }); }
+      return res.status(200).json({ success: true, passos: out, aviso_fila: avisoFila, reparo_imagem: reparo, leads, icp, icp_conteudo: icpConteudo, agendados }); }
     catch (e) { return res.status(500).json({ success: false, error: e.message }); }
   }
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -2378,6 +2381,7 @@ async function handler(req, res) {
       const rows = await sql`SELECT id, lote, data, hora, tipo, redes, texto, link, imagem_url, metricool_id FROM autocampanha_fila WHERE metricool_id IS NOT NULL AND data >= ${desde} ORDER BY data, hora LIMIT 500`;
       return { itens: rows.map(r => ({ ...r, redes: Array.isArray(r.redes) ? r.redes : (() => { try { return JSON.parse(r.redes || '[]'); } catch (_) { return []; } })() })) }; },
     fila_processar:         () => filaProcessar(payload),
+    fila_reparar_imagem:    () => filaRepararImagem(payload),   // v3.739
     fila_limpar:            () => filaLimpar(payload),
     fila_agendar_rascunhos: () => filaAgendarRascunhos(payload),
     autocampanha_diagnostico: () => autoCampanhaDiagnostico(),
@@ -2906,6 +2910,26 @@ async function apagarFuturos({ dias = 14, aplicar = false } = {}) {
   if (ok.length) { await sql`DELETE FROM autocampanha_fila WHERE id = ANY(${ok})`;
     try { const ids = new Set(ok.map(i => 'peca_auto_ag_' + i)), atual = await _kvMc('atx:kanban:pecas'); if (Array.isArray(atual)) { const novo = atual.filter(p => !ids.has(p.id)); if (novo.length !== atual.length) await _kvMc('atx:kanban:pecas', novo); } } catch (_) {} }
   return { dias: n, ate, total: itens.length, apagados: ok.length, apagados_no_metricool: rows.filter(r => r.metricool_id && ok.includes(r.id)).length, falhas };
+}
+// v3.739: CONSERTO AUTOMÁTICO de post futuro do agente que ficou sem imagem. Um por chamada (cron da fila, quando ocioso).
+// Gera a arte no modelo "oferta"; se o post já estava no Metricool sem imagem, tira de lá e reagenda com a imagem (o Instagram, que tinha sido pulado, volta).
+async function filaRepararImagem({ forcar = false } = {}) {
+  const sql = await _filaTabela(), hoje = _hojeSP();
+  const rows = await sql`SELECT id, data, hora, tipo, redes::text AS redes, status, etapa, metricool_id, imagem_url, texto, com_imagem, apenas_rascunho, erro FROM autocampanha_fila WHERE data >= ${hoje} AND imagem_url IS NULL AND texto IS NOT NULL ORDER BY data, hora LIMIT 120`;
+  const K = 'mc:fila_reparo', tent = forcar ? {} : ((await _kvMc(K).catch(() => null)) || {}), it = candidatoReparo(rows, { limite: _reparoLimite(), tent });
+  if (!it) return { nada: true, sem_imagem: rows.length };
+  const gravar = async erro => { try { await _kvMc(K, _reparoRegistrar((await _kvMc(K).catch(() => null)) || {}, it.id, erro)); } catch (_) {} };
+  let ar; try { ar = await arteOrganica({ texto: it.texto, rede: String(it.redes || '').replace(/[\[\]{}"\s]/g, '').split(',')[0] || 'linkedin', campanha: 'auto-' + it.data }); }
+  catch (e) { await gravar(e.message); try { await sql`UPDATE autocampanha_fila SET erro = ${('sem imagem — conserto automático falhou: ' + String(e.message)).substring(0, 240)}, atualizado_em = NOW() WHERE id = ${it.id} AND imagem_url IS NULL`; } catch (_) {} return { id: it.id, data: it.data, hora: it.hora, erro: e.message }; }
+  const plano = planoReparo(it);
+  if (plano === 'reagendar') { const TOKEN = process.env.METRICOOL_USER_TOKEN, USERID = process.env.METRICOOL_USER_ID, BLOGID = process.env.METRICOOL_BLOG_ID;
+    try { if (!TOKEN || !USERID || !BLOGID) throw new Error('credenciais do Metricool ausentes'); await mc(`/v2/scheduler/posts/${it.metricool_id}?userId=${USERID}&blogId=${BLOGID}`, TOKEN, 'DELETE'); }
+    catch (e) { if (!/404|not found/i.test(String(e.message))) { await gravar('não consegui tirar o post sem imagem do Metricool: ' + e.message); return { id: it.id, data: it.data, hora: it.hora, erro: e.message, etapa: 'remover do Metricool' }; } }
+    await sql`UPDATE autocampanha_fila SET imagem_url = ${ar.url}, metricool_id = NULL, etapa = 'agendar', status = 'pendente', tentativas = 0, erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`; }
+  else if (plano === 'agendar') await sql`UPDATE autocampanha_fila SET imagem_url = ${ar.url}, etapa = 'agendar', status = 'pendente', tentativas = 0, erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`;
+  else await sql`UPDATE autocampanha_fila SET imagem_url = ${ar.url}, erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`;
+  await gravar(null); try { await kanbanSincronizarFila({ dias: 21 }); } catch (_) {}
+  return { id: it.id, data: it.data, hora: String(it.hora || '').slice(0, 5), consertado: true, plano, imagem: ar.url, restam: rows.length - 1 };
 }
 async function kanbanSincronizarFila({ dias = 21 } = {}) {
   const sql = await _filaTabela(), desde = _addDias(_hojeSP(), -Math.max(1, Math.min(60, Number(dias) || 21)));
