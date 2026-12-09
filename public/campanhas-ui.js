@@ -162,7 +162,8 @@
   function modal(titulo, corpo, botoes) { let m = $('cmpModal'); if (m) m.remove(); m = document.createElement('div'); m.id = 'cmpModal';
     m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding:30px 12px;overflow:auto;';
     m.innerHTML = `<div class="panel" style="width:100%;max-width:760px;margin:0;"><div class="ph"><div class="pt">${titulo}</div><button class="btn btn-g" onclick="CMP.fecharModal()">✕</button></div><div class="pb">${corpo}<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap;" id="cmpBtns">${botoes}</div></div></div>`;
-    m.addEventListener('click', e => { if (e.target === m) m.remove(); }); document.body.appendChild(m); }
+    // v3.735: janela com campos de preenchimento NÃO fecha com clique no fundo (só no ✕ ou em Cancelar), para não perder o que foi digitado
+    m.addEventListener('click', e => { if (e.target === m && !m.querySelector('input,textarea,select')) m.remove(); }); document.body.appendChild(m); }
   const fecharModal = () => { const m = $('cmpModal'); if (m) m.remove(); };
   const val = id => ($(id) || {}).value || '';
 

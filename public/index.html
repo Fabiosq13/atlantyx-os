@@ -38156,7 +38156,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.734] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.735] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -38172,7 +38172,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.734';
+window.__ATX_BUILD_ID__ = 'ATX-v3.735';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 // v3.690: vale também depois do login (quando o perfil é aplicado) — só enquanto o usuário ainda não navegou por conta própria
 window._abrirCasa = () => { try { if (window._casaFeita || !/^#?$/.test(location.hash) || !document.getElementById('page-dash')?.classList.contains('active')) return; if (typeof _navHist !== 'undefined' && _navHist.length) return; const d = window._telaCasa ? window._telaCasa() : 's0assuntos'; if (d !== 'dash') { nav(d, document.querySelector('.sbi[onclick*="\'' + d + '\'"]')); if (document.getElementById('page-' + d)?.classList.contains('active')) { window._casaFeita = true; try { _navHist.length = 0; } catch (_) {} } } } catch (_) {} };
@@ -38228,5 +38228,21 @@ async function verificarSaude() {
 
 <!-- v3.732: menu lateral reorganizado (seções, busca, mais usados) — camada sobre o menu existente -->
 <script src="/menu-ui.js?v=3734"></script>
+<script>
+// v3.735: JANELA QUE FECHAVA AO ARRASTAR O MOUSE PARA FORA. As janelas do sistema fecham com um clique no fundo escuro. Quando a pessoa
+// apertava o botão DENTRO da janela (selecionando um texto, por exemplo) e soltava FORA, o navegador contava como clique no fundo e a janela
+// fechava, perdendo o que estava digitado. Agora só vale como "clique no fundo" quando o botão foi apertado e solto no próprio fundo.
+(function () {
+  var apertou = null;
+  document.addEventListener('mousedown', function (e) { apertou = e.target; }, true);
+  document.addEventListener('touchstart', function (e) { apertou = e.target; }, { capture: true, passive: true });
+  document.addEventListener('click', function (e) {
+    var a = apertou; apertou = null; var t = e.target;
+    if (!a || a === t || !t || t.nodeType !== 1 || !t.contains(a)) return;
+    try { var st = getComputedStyle(t); if (st.position !== 'fixed' || t.offsetWidth < window.innerWidth * 0.9 || t.offsetHeight < window.innerHeight * 0.9) return; } catch (_) { return; }
+    e.stopPropagation(); e.preventDefault();
+  }, true);
+})();
+</script>
 </body>
 </html>
