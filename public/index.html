@@ -925,6 +925,7 @@ body.mn2 .sbi:hover{background:#EEF8FA;color:#0B1B21;}
 body.mn2 .sbi.active,body.mn2 .sbi.s1.active,body.mn2 .sbi.s2.active,body.mn2 .sbi.s3.active,body.mn2 .sbi.s7.active,body.mn2 .sbi.ei.active{background:#0B1B21!important;color:#fff!important;font-weight:700;box-shadow:0 10px 26px rgba(10,30,36,.22);border-left:0!important;}
 body.mn2 .sbi.mn-fixo{border-radius:30px;padding:10px 16px;font-size:13px;font-weight:800;background:#fff;border:1px solid #DCE8EB;margin:0 0 6px;}
 body.mn2 .sbi.mn-fixo:hover{background:#EEF8FA;}
+body.mn2 .sbi.mn-inicio-oculto{display:none!important;}
 body.mn2 .sb-nav > .sbi:not(.mn-fixo){margin:4px 0!important;padding:10px 14px;border-radius:14px;background:#fff;border:1px solid #DCE8EB;font-weight:800!important;font-size:12.5px;}
 body.mn2 .mn-busca{padding:4px 0 8px;}
 body.mn2 .mn-busca input{border:1.5px solid #CFE0E4;border-radius:22px;background:#fff;padding:10px 16px;font-size:12.5px;font-weight:600;color:#0B1B21;}
@@ -38155,7 +38156,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.733] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.734] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -38171,7 +38172,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.733';
+window.__ATX_BUILD_ID__ = 'ATX-v3.734';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 // v3.690: vale também depois do login (quando o perfil é aplicado) — só enquanto o usuário ainda não navegou por conta própria
 window._abrirCasa = () => { try { if (window._casaFeita || !/^#?$/.test(location.hash) || !document.getElementById('page-dash')?.classList.contains('active')) return; if (typeof _navHist !== 'undefined' && _navHist.length) return; const d = window._telaCasa ? window._telaCasa() : 's0assuntos'; if (d !== 'dash') { nav(d, document.querySelector('.sbi[onclick*="\'' + d + '\'"]')); if (document.getElementById('page-' + d)?.classList.contains('active')) { window._casaFeita = true; try { _navHist.length = 0; } catch (_) {} } } } catch (_) {} };
@@ -38226,6 +38227,6 @@ async function verificarSaude() {
 </script>
 
 <!-- v3.732: menu lateral reorganizado (seções, busca, mais usados) — camada sobre o menu existente -->
-<script src="/menu-ui.js?v=3733"></script>
+<script src="/menu-ui.js?v=3734"></script>
 </body>
 </html>

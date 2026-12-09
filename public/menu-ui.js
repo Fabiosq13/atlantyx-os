@@ -37,7 +37,7 @@
     }
     const frag = document.createDocumentFragment(), el = (tag, cls, html) => { const d = document.createElement(tag); d.className = cls; if (html != null) d.innerHTML = html; return d; };
     // topo: Início e Dashboard, busca e mais usados
-    soltos.filter(x => FIXOS.includes(tela(x))).sort((a, b) => FIXOS.indexOf(tela(a)) - FIXOS.indexOf(tela(b))).forEach(x => { x.classList.add('mn-fixo'); frag.appendChild(x); });
+    soltos.filter(x => FIXOS.includes(tela(x))).sort((a, b) => FIXOS.indexOf(tela(a)) - FIXOS.indexOf(tela(b))).forEach(x => { x.classList.add('mn-fixo'); if (tela(x) === 's0assuntos') x.classList.add('mn-inicio-oculto'); frag.appendChild(x); });   // v3.734: o Início abre sozinho e tem botão no topo e no rodapé — sai da lista do menu (o elemento fica, escondido, para o controle de acesso)
     const busca = el('div', 'mn-busca', '<input type="search" id="mnBusca" placeholder="Buscar tela…" aria-label="Buscar tela no menu" autocomplete="off"><div id="mnBuscaVazio" class="mn-vazio" style="display:none;">Nenhuma tela com esse nome.</div>'); frag.appendChild(busca);
     frag.appendChild(el('div', 'mn-fav', '')).id = 'mnFav';
     // seções
