@@ -93,8 +93,9 @@
         : '<div class="as-vazio">O feed está vazio. Peça algo ao ATLAS na barra de baixo ou entre em um assunto pelas abas — tudo o que for criado, testado, publicado ou proposto pela IA aparece aqui.</div>') + '</div></div>'
       + '<div class="as-right"><div class="as-sec">Assuntos</div><div class="as-d">' + TABS.filter(k => S.cat.assuntos[k]).map(k => { const n = S.itens.filter(i => i.assunto === k).length; return '<div class="as-av" onclick="ASSUNTOS.trocar(\'' + k + '\')">' + (ICO[k] || '📁') + ' <span><b>' + esc(nomeA(k)) + '</b><small>' + (n ? n + ' item(ns) do ATLAS' : 'abrir telas e pedidos do assunto') + '</small></span></div>'; }).join('') + '</div></div></div>'
       + '<div class="as-comp"><div class="as-ac" id="asAc"></div><div class="as-sug">' + ['Resumir a semana da empresa', 'O que exige decisão hoje?', 'Criar relatório avulso', 'Criar agente avulso'].map(t => '<span onclick="ASSUNTOS.sugerirFeed(this.textContent.slice(2))">✨ ' + t + '</span>').join('') + '</div>'
+      + '<div class="as-anx" style="display:' + (ANX.length ? 'flex' : 'none') + '">' + anxHtml() + '</div>'
       + '<div class="as-bar"><span class="as-ctx">✨ Salva em <select class="as-tipo" style="margin-left:4px;" onchange="ASSUNTOS.salvarEm(this.value)">' + Object.keys(S.cat.assuntos).map(k => '<option value="' + k + '"' + (k === S.salvarEm ? ' selected' : '') + '>' + esc(nomeA(k)) + '</option>').join('') + '</select></span><select id="asTipo" class="as-tipo">' + Object.entries(S.cat.tipos).map(([k, v]) => '<option value="' + k + '"' + (k === S.tipo ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>'
-      + '<input id="asIn" placeholder="Peça ao ATLAS: uma análise, um relatório, um agente ou uma tela…" autocomplete="off" onkeydown="if(event.key===\'Enter\'){event.preventDefault();ASSUNTOS.enviar()}"/><kbd>⌘K</kbd><button class="as-send" onclick="ASSUNTOS.enviar()">' + (S.ocupado ? 'Criando…' : 'Enviar') + '</button></div></div>';
+      + '<input id="asIn" placeholder="Peça ao ATLAS: uma análise, um relatório, um agente ou uma tela…" autocomplete="off" onkeydown="if(event.key===\'Enter\'){event.preventDefault();ASSUNTOS.enviar()}"/><button class="as-clip" style="border:0;background:transparent;padding:4px 6px;" onclick="ASSUNTOS.anxEscolher()" title="Anexar imagem, PDF, planilha ou texto (ou cole uma imagem com Ctrl+V)">📎</button><kbd>⌘K</kbd><button class="as-send" onclick="ASSUNTOS.enviar()">' + (S.ocupado ? 'Criando…' : 'Enviar') + '</button></div></div>';
   }
   function sugerirFeed(t) { const m = { 'Resumir a semana da empresa': ['analise', 'Resuma a semana da Atlantyx: vendas, financeiro, projetos e marketing, com o que exige decisão'], 'O que exige decisão hoje?': ['analise', 'Liste o que exige decisão minha hoje na Atlantyx, por ordem de urgência, com a recomendação para cada item'], 'Criar relatório avulso': ['relatorio', 'Relatório de '], 'Criar agente avulso': ['agente', 'Agente que '] }[t.trim()]; if (!m) return; S.tipo = m[0]; render(); const inp = $('asIn'); if (inp) { inp.value = m[1]; inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } }
   function render() {
@@ -119,8 +120,9 @@
       + (S.assunto === 'marketing' && !S.itens.some(i => i.tipo === 'agente' && i.autocampanha && i.estado !== 'descartado') ? '<div class="as-d hot"><b>🤖 Agente de marketing diário</b><p>Já vem pronto: 3 campanhas por dia, análise de tudo o que foi publicado e agendado, concorrência e ICP. Anúncio sempre pausado e dentro do teto.</p><button class="as-bt p" onclick="ASSUNTOS.agenteMarketing()">Criar agente de marketing pronto</button></div>' : '')
       + '<div class="as-sec">Criar com o ATLAS, sob demanda</div><div class="as-d">' + [['relatorio', 'Relatório avulso', 'Um relatório só desta vez'], ['agente', 'Agente avulso', 'Uma rotina que roda sozinha'], ['analise', 'Análise avulsa', 'Pergunta de negócio com recomendações'], ['tela', 'Tela ou funcionalidade', 'Pedido para a Esteira de Demandas']].map(([t, a, b]) => '<div class="as-av" onclick="ASSUNTOS.avulso(\'' + t + '\')">' + TICO[t] + ' <span><b>' + a + '</b><small>' + b + '</small></span></div>').join('') + '<small class="as-nota">Tudo que o ATLAS criar fica salvo em ' + esc(nomeA(S.assunto)) + '.</small></div></div></div>'
       + '<div class="as-comp"><div class="as-ac" id="asAc"></div><div class="as-sug">' + ['Resumir a semana', 'Criar relatório avulso', 'Criar agente avulso', 'Analisar um tema', 'Criar uma tela nova'].map(t => '<span onclick="ASSUNTOS.sugerir(this.textContent)">✨ ' + t + '</span>').join('') + '</div>'
+      + '<div class="as-anx" style="display:' + (ANX.length ? 'flex' : 'none') + '">' + anxHtml() + '</div>'
       + '<div class="as-bar"><span class="as-ctx">✨ Salva em ' + esc(nomeA(S.assunto)) + '</span><select id="asTipo" class="as-tipo">' + Object.entries(S.cat.tipos).map(([k, v]) => '<option value="' + k + '"' + (k === S.tipo ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>'
-      + '<input id="asIn" placeholder="Digite um número, um assunto ou peça ao ATLAS…" autocomplete="off" oninput="ASSUNTOS.digitando(this.value)" onkeydown="ASSUNTOS.tecla(event)"/><kbd>⌘K</kbd><button class="as-send" onclick="ASSUNTOS.enviar()">' + (S.ocupado ? 'Criando…' : 'Enviar') + '</button></div></div>';
+      + '<input id="asIn" placeholder="Digite um número, um assunto ou peça ao ATLAS…" autocomplete="off" oninput="ASSUNTOS.digitando(this.value)" onkeydown="ASSUNTOS.tecla(event)"/><button class="as-clip" style="border:0;background:transparent;padding:4px 6px;" onclick="ASSUNTOS.anxEscolher()" title="Anexar imagem, PDF, planilha ou texto (ou cole uma imagem com Ctrl+V)">📎</button><kbd>⌘K</kbd><button class="as-send" onclick="ASSUNTOS.enviar()">' + (S.ocupado ? 'Criando…' : 'Enviar') + '</button></div></div>';
   }
   function exec(i) {
     const o = opcoes()[i]; if (!o) return; S.sel = i;
@@ -145,7 +147,7 @@
     if (e.key === 'Escape') { const ac = $('asAc'); if (ac) ac.style.display = 'none'; }
   }
   async function enviar() {
-    const inp = $('asIn'); const p = (inp?.value || '').trim(); if (!p || S.ocupado) return; S.tipo = $('asTipo')?.value || S.tipo;
+    const inp = $('asIn'); const p = (inp?.value || '').trim() || (ANX.length ? 'Analise o que anexei e me diga o que importa.' : ''); if (!p || S.ocupado) return; S.tipo = $('asTipo')?.value || S.tipo;
     S.ocupado = true; render();
     try { const d = await api('atlas_iniciar', { assunto: S.assunto || S.salvarEm, tipo: S.tipo, pedido: p }); S.ocupado = false; await carregar(); await ver(d.item.id, p); }
     catch (e) { S.ocupado = false; nota(e.message, 'error'); render(); const i2 = $('asIn'); if (i2) i2.value = p; }
@@ -166,6 +168,41 @@
     }
     fechaLista(); fechaTab(); return out.join('');
   }
+  // ── v3.738: anexos — colar imagem (Ctrl+V), arrastar ou escolher arquivo (imagem, PDF, planilha, CSV, texto) ─────────────────────
+  const ANX = [], ANX_MAX = 6, ANX_TOTAL = 3400000;
+  const anxPeso = () => ANX.reduce((s, a) => s + (a.dados ? a.dados.length : 0), 0);
+  const anxHtml = () => ANX.map((a, i) => '<span class="as-anx-i" title="' + esc(a.nome) + '">' + (a.mini ? '<img src="' + a.mini + '" alt="">' : (a.tipo === 'pdf' ? '📄' : '📊')) + '<em>' + esc(a.nome.length > 22 ? a.nome.slice(0, 20) + '…' : a.nome) + '</em><b onclick="ASSUNTOS.anxTirar(' + i + ')" title="Remover">✕</b></span>').join('');
+  function anxDesenhar() { document.querySelectorAll('.as-anx').forEach(e => { e.innerHTML = anxHtml(); e.style.display = ANX.length ? 'flex' : 'none'; }); }
+  function anxTirar(i) { ANX.splice(i, 1); anxDesenhar(); }
+  const lerComo = (f, modo) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error('não consegui ler ' + f.name)); r[modo](f); });
+  async function anxImagem(f) { // reduz para no máximo 1568 px e JPEG: a IA lê igual e a mensagem fica leve
+    const url = await lerComo(f, 'readAsDataURL'), img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('imagem ilegível')); i.src = url; });
+    const esc2 = Math.min(1, 1568 / Math.max(img.width, img.height)), w = Math.max(1, Math.round(img.width * esc2)), h = Math.max(1, Math.round(img.height * esc2));
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h); cx.drawImage(img, 0, 0, w, h);
+    const jpg = cv.toDataURL('image/jpeg', 0.82), mn = document.createElement('canvas'), k = 44 / Math.max(w, h); mn.width = Math.max(1, Math.round(w * k)); mn.height = Math.max(1, Math.round(h * k)); mn.getContext('2d').drawImage(cv, 0, 0, mn.width, mn.height);
+    return { nome: f.name && f.name !== 'image.png' ? f.name : 'imagem colada ' + (ANX.filter(a => a.tipo === 'imagem').length + 1) + '.jpg', tipo: 'imagem', mime: 'image/jpeg', dados: jpg.split(',')[1], mini: mn.toDataURL('image/jpeg', 0.7) };
+  }
+  async function anxArquivos(lista) {
+    for (const f of Array.from(lista || [])) {
+      if (ANX.length >= ANX_MAX) { nota('No máximo ' + ANX_MAX + ' anexos por mensagem', 'error'); break; }
+      try { let a = null; const n = f.name || '', t = f.type || '';
+        if (/^image\//.test(t)) a = await anxImagem(f);
+        else if (t === 'application/pdf' || /\.pdf$/i.test(n)) a = { nome: n, tipo: 'pdf', mime: 'application/pdf', dados: String(await lerComo(f, 'readAsDataURL')).split(',')[1] };
+        else if (/\.(xlsx?|xlsm)$/i.test(n) || /sheet|excel/i.test(t)) { if (!window.XLSX) throw new Error('planilha Excel não pôde ser lida aqui — salve como CSV ou PDF e envie de novo'); const wb = window.XLSX.read(new Uint8Array(await lerComo(f, 'readAsArrayBuffer')), { type: 'array' }); a = { nome: n, tipo: 'texto', texto: wb.SheetNames.slice(0, 6).map(s => '[aba ' + s + ']\n' + window.XLSX.utils.sheet_to_csv(wb.Sheets[s]).substring(0, 15000)).join('\n').substring(0, 60000) }; }
+        else if (/^text\//.test(t) || /\.(csv|txt|md|json|tsv|log|xml|html?)$/i.test(n)) a = { nome: n, tipo: 'texto', texto: String(await lerComo(f, 'readAsText')).substring(0, 60000) };
+        else throw new Error('tipo não aceito — envie imagem, PDF, planilha, CSV ou texto (Word: salve como PDF)');
+        if (a.dados && anxPeso() + a.dados.length > ANX_TOTAL) throw new Error('passa do limite de cerca de 2,5 MB por mensagem — envie menos arquivos ou um PDF menor');
+        ANX.push(a);
+      } catch (e) { nota((f.name || 'Anexo') + ': ' + e.message, 'error'); }
+    }
+    anxDesenhar();
+  }
+  function anxEscolher() { let i = $('asAnxFile'); if (!i) { i = document.createElement('input'); i.type = 'file'; i.id = 'asAnxFile'; i.multiple = true; i.accept = 'image/*,.pdf,.csv,.txt,.md,.json,.xlsx,.xls'; i.style.display = 'none'; i.onchange = () => { anxArquivos(i.files); i.value = ''; }; document.body.appendChild(i); } i.click(); }
+  const anxAtivo = () => !!$('asModal') || !!$('page-s0assuntos')?.classList.contains('active');
+  document.addEventListener('paste', e => { if (!anxAtivo()) return; const fs = Array.from(e.clipboardData?.files || []); if (!fs.length) return; e.preventDefault(); anxArquivos(fs); });
+  document.addEventListener('dragover', e => { if (anxAtivo() && e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
+  document.addEventListener('drop', e => { if (!anxAtivo() || !e.dataTransfer?.files?.length) return; e.preventDefault(); anxArquivos(e.dataTransfer.files); });
+  (function () { if ($('asAnxCss')) return; const st = document.createElement('style'); st.id = 'asAnxCss'; st.textContent = '.as-anx{display:none;flex-wrap:wrap;gap:6px;padding:8px 14px 0;background:#fff}.as-comp .as-anx{background:transparent;padding:0 4px 8px}.as-anx-i{display:inline-flex;align-items:center;gap:6px;background:#EEF8FA;border:1px solid #CFE0E4;border-radius:12px;padding:4px 8px;font:600 11px Montserrat,sans-serif;color:#0B1B21}.as-anx-i img{width:26px;height:26px;object-fit:cover;border-radius:6px}.as-anx-i em{font-style:normal}.as-anx-i b{cursor:pointer;color:#5E7480;padding:0 2px}.as-clip{background:#fff;border:1.5px solid #DCE8EB;border-radius:16px;padding:9px 11px;cursor:pointer;font-size:15px;line-height:1}.as-clip:hover{background:#EEF8FA}.as-m.u .as-anx-n{display:block;margin-top:5px;font-size:11px;opacity:.8}'; document.head.appendChild(st); })();
   // ── Conversa com o item (estilo chat) ─────────────────────────────────────────────────────────────────────────────
   const W = { id: null, item: null, vendo: null, ocupado: false, parcial: '', aba: 'chat' };
   const sep = t => { const i = t.indexOf('<documento>'); if (i < 0) return { chat: t.trim(), doc: null, aberto: false }; const f = t.indexOf('</documento>', i);
@@ -178,7 +215,7 @@
     if (primeira && !W.item.conteudo && !(W.item.conversa || []).length) enviarMsg(primeira);
   }
   function bolha(c) {
-    if (c.papel === 'user') return '<div class="as-m u"><div class="b">' + esc(c.texto).replace(/\n/g, '<br>') + '</div></div>';
+    if (c.papel === 'user') return '<div class="as-m u"><div class="b">' + esc(c.texto).replace(/\n/g, '<br>') + ((c.anexos || []).length ? '<span class="as-anx-n">📎 ' + c.anexos.map(a => esc(a.nome)).join(', ') + '</span>' : '') + '</div></div>';
     return '<div class="as-m a"><div class="av">✨</div><div class="b' + (c.teste || c.execucao ? ' tst' : '') + '">' + (c.teste ? '<div class="tt">🧪 Resultado do teste — simulação, nada saiu para fora</div>' : '') + (c.execucao ? '<div class="tt">▶ Execução valendo — nada saiu para fora, só relatório e rascunhos</div>' : '') + md(c.texto) + (c.versao ? '<div class="vv">Texto atualizado → versão ' + c.versao + '</div>' : '') + '</div></div>';
   }
   function desenhar(manter) {
@@ -201,7 +238,8 @@
       + ((i.meu || i.pode_aprovar) && i.estado !== 'descartado' ? '<button class="as-bt as-desc" onclick="ASSUNTOS.descartar()">Descartar</button>' : '') + '</div>'
       + '<div class="as-wc"><div class="as-feed" id="asFeed">' + (feed || '<div class="as-vazio">Conte o que você quer. Eu escrevo, você ajusta, testa e implanta aqui mesmo.</div>') + '</div>'
       + '<div class="as-chips">' + ac + '</div>' + (sug ? '<div class="as-sug2">' + sug + '</div>' : '')
-      + '<div class="as-in"><textarea id="asMsg" rows="1" placeholder="Peça um ajuste, tire uma dúvida, escreva “testa” ou “implantar”…" onkeydown="ASSUNTOS.teclaMsg(event)" oninput="this.style.height=\'auto\';this.style.height=Math.min(this.scrollHeight,140)+\'px\'"></textarea>'
+      + '<div class="as-anx" style="display:' + (ANX.length ? 'flex' : 'none') + '">' + anxHtml() + '</div>'
+      + '<div class="as-in"><button class="as-clip" onclick="ASSUNTOS.anxEscolher()" title="Anexar imagem, PDF, planilha ou texto (ou cole uma imagem com Ctrl+V)">📎</button><textarea id="asMsg" rows="1" placeholder="Escreva, ou cole uma imagem (Ctrl+V)…" onkeydown="ASSUNTOS.teclaMsg(event)" oninput="this.style.height=\'auto\';this.style.height=Math.min(this.scrollHeight,140)+\'px\'"></textarea>'
       + '<button class="as-send" ' + (W.ocupado ? 'disabled' : '') + ' onclick="ASSUNTOS.enviarMsg()">' + (W.ocupado ? '…' : 'Enviar') + '</button></div></div></div></div>';
     const f = $('asFeed'); if (f) f.scrollTop = antes != null && !W.ocupado ? antes : f.scrollHeight; const t = $('asMsg'); if (t) { if (ta) t.value = ta; if (!W.ocupado && window.innerWidth > 700) t.focus(); }
   }
@@ -232,11 +270,11 @@
   function msgRapida(t) { enviarMsg(t); }
   function chip(id) { if (id === 'testar') return enviarMsg('Rodar teste agora', 'testar'); if (id === 'executar') { if (!confirm('Rodar o agente valendo agora? Ele só gera relatório e rascunhos; nada é enviado nem publicado fora.')) return; return enviarMsg('Rodar agora (valendo)', 'executar'); } return acao(id); }
   async function enviarMsg(texto, acaoId) {
-    if (W.ocupado) return; const ta = $('asMsg'); const msg = String(texto || ta?.value || '').trim(); if (!msg) return; if (ta) { ta.value = ''; ta.style.height = 'auto'; }
-    const i = W.item; i.conversa = (i.conversa || []).concat({ papel: 'user', texto: msg, em: new Date().toISOString() }); W.ocupado = true; W.parcial = ''; W.parcialDoc = null; W.vendo = null; desenhar();
+    if (W.ocupado) return; const ta = $('asMsg'); const anx = acaoId ? [] : ANX.splice(0); const msg = String(texto || ta?.value || '').trim() || (anx.length ? 'Analise o que anexei e me diga o que importa.' : ''); if (!msg) return; anxDesenhar(); if (ta) { ta.value = ''; ta.style.height = 'auto'; }
+    const i = W.item; i.conversa = (i.conversa || []).concat({ papel: 'user', texto: msg, em: new Date().toISOString(), ...(anx.length ? { anexos: anx.map(a => ({ nome: a.nome, tipo: a.tipo })) } : {}) }); W.ocupado = true; W.parcial = ''; W.parcialDoc = null; W.vendo = null; desenhar();
     let acum = '', fimItem = null, erro = null, caiu = false; const n0 = i.conversa.length - 1;
     try {
-      const r = await fetch('/api/s1-intel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'atlas_conversar', id: W.id, mensagem: msg, acao: acaoId || undefined }) });
+      const r = await fetch('/api/s1-intel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'atlas_conversar', id: W.id, mensagem: msg, acao: acaoId || undefined, anexos: anx.length ? anx.map(a => ({ nome: a.nome, tipo: a.tipo, mime: a.mime, dados: a.dados, texto: a.texto })) : undefined }) });
       if (!r.ok || !/event-stream/.test(r.headers.get('content-type') || '')) { const d = await r.json().catch(() => ({})); throw new Error(d.error || (r.status === 504 ? 'Demorou demais — tente de novo' : 'HTTP ' + r.status)); }
       const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
       for (;;) {
@@ -278,5 +316,5 @@
   function fechar() { $('asModal')?.remove(); }
   async function mudar(id, para) { W.id = id; return acao(para); }
   document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && $('page-s0assuntos')?.classList.contains('active')) { e.preventDefault(); $('asIn')?.focus(); } });
-  window.ASSUNTOS = { sugerirFeed, salvarEm: v => { S.salvarEm = v; }, agenteMarketing, abrir, trocar, exec, ver, mudar, sugerir, avulso, digitando, tecla, enviar, enviarMsg, agendaSalvar, agendaAtiva, agendaAuto, agendaAds, agendaFreq, msgRapida, teclaMsg, chip, aba, fechar, descartar, versao, restaurar };
+  window.ASSUNTOS = { anxEscolher, anxTirar, sugerirFeed, salvarEm: v => { S.salvarEm = v; }, agenteMarketing, abrir, trocar, exec, ver, mudar, sugerir, avulso, digitando, tecla, enviar, enviarMsg, agendaSalvar, agendaAtiva, agendaAuto, agendaAds, agendaFreq, msgRapida, teclaMsg, chip, aba, fechar, descartar, versao, restaurar };
 })();
