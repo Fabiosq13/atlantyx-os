@@ -1117,6 +1117,7 @@ async function handler(req, res) {
     floresta_iara_enviar: () => floresta().iaraEnviar(payload, req.sessao?.login),
     floresta_apollo: () => floresta().apolloBuscar(payload),                 // v3.441: leads frios do Apollo
     floresta_importar: () => floresta().importar(payload),
+    floresta_campanhas: () => floresta().campanhasAlvo(payload), floresta_campanha_funil: () => floresta().campanhaFunil(),   // v3.736: campanha → Apollo → Floresta
     floresta_linkedin_enviar: () => floresta().linkedinEnviar(payload), // v3.504: convite LinkedIn via PhantomBuster, só com clique
     floresta_abordagem_todo: () => floresta().abordagemTodo(payload), // v3.505: rodar agora (ou simular)
     floresta_enriquecer: () => floresta().enriquecer(payload), // v3.503: e-mail e celular pelo Apollo (gasta créditos)

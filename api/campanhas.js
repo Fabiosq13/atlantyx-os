@@ -2,6 +2,8 @@ import { comGuarda } from '../lib/qa-guard.js';
 import crypto from 'node:crypto';
 import { TIPOS, STATUS_NOME, utmCampanha, utmConteudo, statusDe, validarPlano, metasDoPlano, briefingDoPlano, consolidar, linksAcao, slugRef, chavesAcao } from '../lib/campanha-macro.js';
 import { K_VIGENTE, planoSimular } from '../lib/plano-estrategico.js';
+import { ANGULOS, K_PB } from '../lib/playbook.js';
+import { alvoDaCampanha, funilPorCampanha, K_CAMP_TAG } from '../lib/campanha-alvo.js'; // v3.736
 // api/campanhas.js — v3.255 · CAMPANHAS DE MARKETING (visão única)
 // Campanha = período + objetivo + orçamento + metas + PLANO (o Plano Estratégico vigente ou um plano próprio) e as AÇÕES
 // de vários canais. Guardada no kv_store (mkt:campanhas), sem tabela nova. Os números vêm do que o sistema já registra:
@@ -29,6 +31,7 @@ const num = v => (v === '' || v == null || isNaN(+v)) ? null : Math.max(0, +v);
 const data = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null;
 const base = req => { const h = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || ''); const b = process.env.MEDIA_PUBLIC_BASE || process.env.APP_URL || (/^[\w.-]+(:\d+)?$/.test(h) ? (/^localhost|^127\./.test(h) ? 'http://' : 'https://') + h : 'https://atlantyx-os.vercel.app'); return (b.startsWith('http') ? b : 'https://' + b).replace(/\/$/, ''); };
 
+const playbook = async () => { try { const p = await kv(K_PB); return p && Array.isArray(p.verticais) ? p : null; } catch (_) { return null; } };   // v3.736
 async function vigente() { try { return await kv(K_VIGENTE); } catch (_) { return null; } }
 
 // ── coleta dos números (uma vez para todas as campanhas pedidas) ──
@@ -72,7 +75,9 @@ async function opcoes() {
   const atv = (await kv('atv:config')) || {}, pl = (await kv('atv:plantao_hist')) || [];
   const tv = [...(atv.playlist || []).map(x => ({ id: x.id, nome: x.titulo, tipo: 'vídeo' })), ...pl.map(p => ({ id: p.id, nome: 'Plantão · ' + p.titulo, tipo: 'plantão' }))].slice(0, 120);
   const P = vig?.plano; const sim = P ? planoSimular(P) : null;
+  const pb = await playbook();   // v3.736: vertical e ângulo do Playbook no cadastro da campanha
   return { tipos: TIPOS, status_nome: STATUS_NOME, digitais, disparos, webinars, tv,
+    playbook: pb ? { verticais: pb.verticais.filter(v => v.status !== 'pausada').map(v => ({ id: v.id, nome: v.nome, decisores: v.decisores || [], angulos: (v.angulos || []).filter(a => a.status !== 'pausado').map(a => ({ id: a.angulo_id, nome: a.nome || (ANGULOS.find(z => z.id === a.angulo_id) || {}).nome || a.angulo_id })) })), angulos: ANGULOS.map(a => ({ id: a.id, nome: a.nome })) } : null,
     plano: P ? { versao: vig.versao, nome: P.nome, horizonte: P.horizonte, aprovado_em: vig.aprovado_em, midia: P.midia,
       alavancas: P.alavancas.filter(a => a.status !== 'pausada').map(a => ({ id: a.id, nome: a.nome, grupo: a.grupo, status: a.status, oferta: a.oferta, publico: a.publico, dor: a.dor, prova: a.prova, peso_campanha: a.peso_campanha, ...(sim.linhas.find(l => l.id === a.id) || {}), receita_nova: a.receita_nova })) } : null };
 }
@@ -95,6 +100,9 @@ async function salvar(b, usuario) {
   const c = { ...(atual || { id: novoId('cmp'), acoes: [], criado_em: new Date().toISOString(), criado_por: usuario || null }),
     nome, objetivo: txt(x.objetivo, 200), inicio, fim, janela_dias: Math.max(0, Math.min(180, parseInt(x.janela_dias) || 60)), orcamento: num(x.orcamento), plano,
     metas: Object.fromEntries(['leads', 'reunioes', 'propostas', 'negocios', 'receita'].map(k => [k, num(M[k])])), atualizado_em: new Date().toISOString() };
+  // v3.736: vertical e ângulo do Playbook — é o que liga a campanha à busca no Apollo e ao discurso da abordagem
+  const slug = v => /^[a-z0-9_-]{1,40}$/.test(String(v || '')) ? String(v) : null;
+  if ('vertical_id' in x) c.vertical_id = slug(x.vertical_id); if ('angulo_id' in x) c.angulo_id = slug(x.angulo_id);
   if (!c.utm) c.utm = utmCampanha(nome, inicio, L.map(z => z.utm));
   await gravar(atual ? L.map(z => z.id === c.id ? c : z) : [c, ...L]); return { campanha: c };
 }
@@ -117,7 +125,9 @@ async function acaoSalvar(b) {
 async function detalhe(b, req) {
   const L = await lista(), c = L.find(z => z.id === b.id); if (!c) throw new Error('Campanha não encontrada');
   const r = consolidar(c, await coletar([c])), B = base(req);
-  return { campanha: c, resultado: r, links: Object.fromEntries((c.acoes || []).map(a => [a.id, linksAcao(B, c, a)])), link_geral: { captura: B + '/agenda/' + c.utm + '?f=geral', reuniao: B + '/reuniao/' + c.utm + '?f=geral' } };
+  // v3.736: público da campanha para a busca no Apollo e funil da prospecção ativa (leads plantados na Floresta com a etiqueta desta campanha)
+  let alvo = null, prospeccao = null; try { alvo = alvoDaCampanha(c, await playbook(), ANGULOS); const T = (await kv(K_CAMP_TAG)) || {}, ch = (await kv('vendas:floresta:cache')) || {}; prospeccao = funilPorCampanha(ch.cards || [], T)[c.id] || null; } catch (_) {}
+  return { campanha: c, alvo, prospeccao, resultado: r, links: Object.fromEntries((c.acoes || []).map(a => [a.id, linksAcao(B, c, a)])), link_geral: { captura: B + '/agenda/' + c.utm + '?f=geral', reuniao: B + '/reuniao/' + c.utm + '?f=geral' } };
 }
 // v3.392: campanhas digitais (tabela campanhas: Autocampanha, Campanha Digital, patrocinadas) que não estão ligadas a nenhuma ação
 async function digitaisSoltas(L) {

@@ -77,6 +77,7 @@
         <div style="flex:1;min-width:220px;"><div style="font-family:var(--H);font-size:16px;font-weight:700;">${esc(c.nome)} ${pill(D.status_nome[st] || st, COR[st])}</div>
           <div style="font-size:11px;color:var(--t2);margin-top:3px;">${dt(c.inicio)} a ${dt(c.fim)} · resultados contados até ${c.janela_dias} dias depois do fim · etiqueta <code>${esc(c.utm)}</code>${c.objetivo ? ' · ' + esc(c.objetivo) : ''}</div></div>
         <button class="btn btn-g" onclick="CMP.editar('${esc(c.id)}')">✎ Editar</button><button class="btn btn-p" onclick="CMP.acao()">＋ Ação</button>
+        <button class="btn btn-gn" onclick="CMP.gerarLeads()" title="Abre a busca do Apollo na Floresta de Vendas já com os cargos e o setor desta campanha; os leads plantados ficam ligados a ela">🧲 Gerar leads desta campanha</button>
         <button class="btn btn-g" onclick="CMP.ajustes()">± Ajustes manuais</button>
         ${c.fechamento ? `<button class="btn btn-g" onclick="CMP.reabrir()">↩ Reabrir</button>` : `<button class="btn btn-g" onclick="CMP.fechar(this)">🏁 Fechar com relatório</button>`}
         <button class="btn btn-g" style="color:var(--red);" onclick="CMP.excluir()">Excluir</button></div></div></div>`;
@@ -89,6 +90,13 @@
     const etapas = [['Alcance', T.alcance], ['Cliques', T.cliques], ['Leads', T.leads], ['Reuniões', T.reunioes], ['Propostas', T.propostas], ['Negócios', T.negocios]], mx = Math.max(1, ...etapas.map(e => e[1] || 0));
     const funil = card('Funil da campanha', etapas.map(([n, v], i) => `<div style="display:grid;grid-template-columns:90px 1fr 70px;gap:10px;align-items:center;margin-bottom:6px;font-size:11.5px;"><span style="color:var(--t2);">${n}</span><div style="height:16px;border-radius:4px;background:var(--bg3);overflow:hidden;"><div style="height:100%;width:${Math.max(v ? 1.5 : 0, (v || 0) / mx * 100)}%;background:linear-gradient(90deg,#00C2E4,#00FCA8);opacity:${1 - i * .08};"></div></div><b style="text-align:right;">${N(v)}</b></div>`).join('')
       + `<div style="font-size:10.5px;color:var(--t3);margin-top:6px;">Alcance e cliques somam envios, visitas da página de captura e números lançados à mão. Reuniões, propostas e negócios vêm do lead e do negócio no HubSpot${c.ajustes && Object.values(c.ajustes).some(v => v) ? ', mais os ajustes manuais' : ''}.</div>`);
+    // v3.736: prospecção ativa da campanha — público que vai para o Apollo e o funil dos leads plantados na Floresta
+    const al = det.alvo, pr = det.prospeccao, pe = pr ? [['Plantados', pr.plantados], ['Abordados', pr.abordados], ['Engajados', pr.engajados], ['Qualificados', pr.qualificados], ['Reuniões', pr.reunioes], ['Propostas', pr.propostas], ['Vendas', pr.clientes]] : [], pmx = Math.max(1, ...pe.map(e => e[1] || 0));
+    const prosp = card('Prospecção ativa desta campanha (Apollo → Floresta de Vendas)', `<div style="font-size:11.5px;color:var(--t2);line-height:1.6;margin-bottom:8px;">${al ? `Público da busca: <b>${esc((al.cargos || []).join(', '))}</b>${al.vertical ? ' em <b>' + esc(al.vertical) + '</b>' : ''}${al.porte ? ' (' + esc(al.porte) + ')' : ''}${al.angulo ? ' · discurso da abordagem: <b>' + esc(al.angulo) + '</b>' : ''}.` : ''}${al && (al.falta || []).length ? ` <span style="color:var(--gold);">⚠ Falta escolher ${esc(al.falta.join(' e '))} — clique em ✎ Editar.</span>` : ''}</div>`
+      + (pr ? pe.map(([n, v], i) => `<div style="display:grid;grid-template-columns:90px 1fr 70px;gap:10px;align-items:center;margin-bottom:6px;font-size:11.5px;"><span style="color:var(--t2);">${n}</span><div style="height:16px;border-radius:4px;background:var(--bg3);overflow:hidden;"><div style="height:100%;width:${Math.max(v ? 1.5 : 0, (v || 0) / pmx * 100)}%;background:linear-gradient(90deg,#00708A,#00C4CC);opacity:${1 - i * .07};"></div></div><b style="text-align:right;">${N(v)}</b></div>`).join('')
+        + `<div style="font-size:10.5px;color:var(--t3);margin-top:6px;">${N(pr.na_fila)} na fila de frios · ${N(pr.em_abordagem)} em abordagem (IARA, e-mail ou ligação) · ${N(pr.perdidos)} perdidos ou congelados${pr.fora_da_floresta ? ' · ' + N(pr.fora_da_floresta) + ' fora da Floresta (arquivados ou em outro funil)' : ''}. Posição de cada lead na última leitura da Floresta. Estes leads são de prospecção ativa e não entram no "Funil da campanha" acima, que conta quem chegou pela página de captura.</div>`
+        : `<div style="font-size:11.5px;color:var(--t3);">Nenhum lead plantado por esta campanha ainda.</div>`)
+      + `<div style="margin-top:9px;"><button class="btn btn-gn" onclick="CMP.gerarLeads()">🧲 Gerar leads desta campanha</button></div>`);
     const rk = r.ranking;
     const linhas = r.acoes.map(a => { const t = TP[a.tipo] || {}, pos = rk.indexOf(a.id), med = pos === 0 ? '🥇' : pos === 1 ? '🥈' : pos === 2 ? '🥉' : '';
       return `<tr style="border-top:1px solid var(--bd);"><td style="padding:7px 4px;">${t.icone || ''}</td><td style="padding:7px 4px;min-width:180px;"><b>${esc(a.nome)}</b> ${med}<div style="font-size:10px;color:var(--t3);">${esc(t.nome || a.tipo)}${a.ref?.nome ? ' · ' + esc(a.ref.nome) : ''}</div></td>
@@ -104,7 +112,7 @@
     const plano = card('Plano da campanha', `<div style="font-size:11.5px;color:var(--t2);margin-bottom:8px;">${planoTxt(p)}</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px 16px;font-size:11.5px;line-height:1.5;">
       ${[['Objetivo', p.objetivo], ['Público', B.publico], ['Oferta', B.oferta], ['Dor', B.dor], ['Prova', B.prova], ['Mensagem', p.mensagem]].filter(x => x[1]).map(([k, v]) => `<div><div style="font-size:10px;color:var(--t3);text-transform:uppercase;letter-spacing:.06em;">${k}</div>${esc(v)}</div>`).join('')}</div>${p.racional ? `<div style="font-size:11.5px;color:var(--t2);margin-top:10px;line-height:1.6;">${esc(p.racional)}</div>` : ''}`);
     const fech = c.fechamento ? card(`🏁 Relatório de fechamento <span style="font-weight:400;color:var(--t3);font-size:11px;">${dt(c.fechamento.em.slice(0, 10))}</span>`, `<div style="font-size:12px;line-height:1.7;">${md(c.fechamento.texto)}</div>`) : '';
-    $('cmpApp').innerHTML = cab + fech + metas + kpis + funil + gerenteHtml('c:' + c.id) + acoes + plano;
+    $('cmpApp').innerHTML = cab + fech + metas + kpis + funil + prosp + gerenteHtml('c:' + c.id) + acoes + plano;
   }
   function md(t) { return esc(t).replace(/^### (.*)$/gm, '<div style="font-weight:700;margin-top:8px;">$1</div>').replace(/^## (.*)$/gm, '<div style="font-weight:700;font-size:13px;margin-top:12px;">$1</div>').replace(/^# (.*)$/gm, '<div style="font-weight:700;font-size:14px;margin-top:12px;">$1</div>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^[-*] (.*)$/gm, '<div style="padding-left:12px;">• $1</div>').replace(/\n{2,}/g, '<br>').replace(/\n/g, '<br>'); }
 
@@ -177,6 +185,10 @@
     modal(c ? 'Editar campanha' : 'Nova campanha', `
       <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px;"><div>${lbl('Nome')}<input class="fi" id="cN" maxlength="90" value="${esc(c?.nome || '')}" placeholder="Ex.: Lançamento Maestro · fim de ano"></div><div>${lbl('Início')}<input class="fi" type="date" id="cI" value="${esc(c?.inicio || hoje)}"></div><div>${lbl('Fim')}<input class="fi" type="date" id="cF" value="${esc(c?.fim || f30)}"></div></div>
       <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px;margin-top:6px;"><div>${lbl('Objetivo em uma frase')}<input class="fi" id="cO" maxlength="200" value="${esc(c?.objetivo || '')}" placeholder="Ex.: 20 reuniões com diretores de PMO"></div><div>${lbl('Orçamento (R$)')}<input class="fi" type="number" min="0" id="cB" value="${c?.orcamento ?? ''}"></div><div>${lbl('Contar resultados até (dias após o fim)')}<input class="fi" type="number" min="0" max="180" id="cJ" value="${c?.janela_dias ?? 60}"></div></div>
+      ${O.playbook ? `<div style="margin-top:14px;font-weight:700;font-size:12.5px;">Público e discurso (Playbook)</div>
+      <div style="font-size:10.5px;color:var(--t3);margin:2px 0 6px;">É o que liga a campanha à prospecção: a vertical define os cargos e o setor da busca no Apollo; o ângulo define o discurso da abordagem dos leads gerados.</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"><div>${lbl('Vertical')}<select class="fsel" id="cV" onchange="CMP._vert()"><option value="">— escolher —</option>${O.playbook.verticais.map(v => `<option value="${esc(v.id)}" ${c?.vertical_id === v.id ? 'selected' : ''}>${esc(v.nome)}</option>`).join('')}</select></div>
+        <div>${lbl('Ângulo da mensagem')}<select class="fsel" id="cA"></select></div></div><div id="cVInfo" style="font-size:10.5px;color:var(--t3);margin-top:4px;"></div>` : ''}
       <div style="margin-top:14px;font-weight:700;font-size:12.5px;">Plano da campanha <span style="color:var(--red);">*</span></div>
       <div style="display:flex;gap:14px;margin:6px 0 8px;font-size:12px;flex-wrap:wrap;">
         <label style="display:flex;gap:6px;align-items:center;${O.plano ? '' : 'opacity:.5;'}"><input type="radio" name="cPT" value="estrategico" ${rasc.plano.tipo === 'estrategico' ? 'checked' : ''} ${O.plano ? '' : 'disabled'} onchange="CMP._pt(this.value)"> Ligar ao Plano Estratégico vigente ${O.plano ? '(v' + esc(O.plano.versao) + ' · ' + esc(O.plano.nome) + ')' : '(nenhum aprovado)'}</label>
@@ -186,8 +198,12 @@
       <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px;">${[['leads', 'Leads'], ['reunioes', 'Reuniões'], ['propostas', 'Propostas'], ['negocios', 'Negócios'], ['receita', 'Receita (R$)']].map(([k, t]) => `<div>${lbl(t)}<input class="fi" type="number" min="0" id="cM_${k}" value="${M[k] ?? ''}"></div>`).join('')}</div>
       <div id="cMetaInfo" style="font-size:10.5px;color:var(--t3);margin-top:5px;"></div>`,
       `<button class="btn btn-g" onclick="CMP.fecharModal()">Cancelar</button><button class="btn btn-p" onclick="CMP._salvar(this)">💾 Salvar campanha</button>`);
-    rPlano();
+    rPlano(); vert(c?.angulo_id || '');
   }
+  // v3.736: os ângulos oferecidos são os ativos da vertical escolhida no Playbook
+  function vert(atual) { const sv = $('cV'), sa = $('cA'); if (!sv || !sa) return; const v = (O.playbook?.verticais || []).find(x => x.id === sv.value), L = v && v.angulos.length ? v.angulos : (O.playbook?.angulos || []), at = typeof atual === 'string' ? atual : sa.value;
+    sa.innerHTML = '<option value="">— escolher —</option>' + L.map(a => `<option value="${esc(a.id)}" ${a.id === at ? 'selected' : ''}>${esc(a.nome)}</option>`).join('');
+    const i = $('cVInfo'); if (i) i.textContent = v ? 'Quem decide nesta vertical (cargos da busca no Apollo): ' + (v.decisores || []).join(', ') : ''; }
   function rPlano() {
     const box = $('cPlano'); if (!box) return; const p = rasc.plano;
     if (p.tipo === 'estrategico') {
@@ -218,7 +234,7 @@
       const box = $('cIaAc'); if (box && r.acoes_sugeridas?.length) box.innerHTML = '<b>Ações sugeridas</b> (adicione depois de salvar):<br>' + r.acoes_sugeridas.map(a => '• ' + esc((O.tipos[a.tipo] || {}).nome || a.tipo) + ' — ' + esc(a.nome) + (a.por_que ? ' <span style="color:var(--t3);">(' + esc(a.por_que) + ')</span>' : '')).join('<br>');
       nota('Plano sugerido — revise antes de salvar'); } catch (e) { nota(e.message, 'error'); } b.disabled = false; b.textContent = '✨ IA sugere o plano'; }
   async function salvarCamp(b) { const p = lerPlano(); b.disabled = true;
-    const campanha = { id: rasc.id, nome: val('cN'), objetivo: val('cO'), inicio: val('cI'), fim: val('cF'), orcamento: val('cB'), janela_dias: val('cJ'), plano: p,
+    const campanha = { id: rasc.id, nome: val('cN'), objetivo: val('cO'), inicio: val('cI'), fim: val('cF'), orcamento: val('cB'), janela_dias: val('cJ'), plano: p, ...($('cV') ? { vertical_id: val('cV'), angulo_id: val('cA') } : {}),
       metas: Object.fromEntries(['leads', 'reunioes', 'propostas', 'negocios', 'receita'].map(k => [k, val('cM_' + k)])) };
     try { const r = await api('salvar', { campanha }); fecharModal(); nota('Campanha salva'); D = await api('inicio'); await abrirCampanha(r.campanha.id); } catch (e) { nota(e.message, 'error'); b.disabled = false; } }
 
@@ -266,6 +282,9 @@
   async function reabrir() { try { await api('reabrir', { id: det.campanha.id }); await abrirCampanha(det.campanha.id, true); } catch (e) { nota(e.message, 'error'); } }
   function excluir() { confirmar('Excluir a campanha <b>' + esc(det.campanha.nome) + '</b>? As ações ligadas (campanhas digitais, disparos, vídeos) continuam existindo.', async () => { try { await api('excluir', { id: det.campanha.id }); det = null; D = await api('inicio'); rLista(); nota('Campanha excluída'); } catch (e) { nota(e.message, 'error'); } }); }
 
-  window.CMP = { abrir: id => id ? abrirCampanha(id) : abrir(), voltar: () => { det = null; carregar(); }, editar, acao, acaoExcluir, links, ajustes, fechar, reabrir, excluir, fecharModal,
+  // v3.736: leva para a Floresta de Vendas e abre a busca do Apollo no público desta campanha
+  function gerarLeads() { const c = det?.campanha; if (!c) return; try { sessionStorage.setItem('atx:fl_campanha', c.id); } catch (_) {}
+    if (typeof window.nav === 'function') window.nav('s7floresta', document.querySelector('.sbi[onclick*=s7floresta]')); else nota('Abra Vendas → Floresta de Vendas e clique em 🧲 Gerar leads', 'info'); }
+  window.CMP = { gerarLeads, _vert: () => vert(), abrir: id => id ? abrirCampanha(id) : abrir(), voltar: () => { det = null; carregar(); }, editar, acao, acaoExcluir, links, ajustes, fechar, reabrir, excluir, fecharModal,
     _pt: pt, _al: () => lerPlano(), _metas: metasPlano, _ia: ia, _salvar: salvarCamp, _tipo: () => tipo(), _ref: ref, _acaoSalvar: acaoSalvar, _ajSalvar: ajSalvar, _estado: () => ({ D, O, det, view }), _gm: gmPerguntar, _gmLimpar: gmLimpar, gerenteMontar: gmMontar, _ligar: ligar };
 })();
