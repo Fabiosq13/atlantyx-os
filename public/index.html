@@ -864,6 +864,46 @@ body.sb-aberto #sbAba{left:222px;z-index:99991;opacity:1;}
 ::-webkit-scrollbar-thumb{background:var(--bd2);border-radius:2px;}
 
 
+/* ── v3.732: MENU LATERAL REORGANIZADO (public/menu-ui.js) — seções, busca, mais usados e visual limpo. Só vale com body.mn2. ── */
+body.mn2 .sb-nav{padding:8px 0 14px;scrollbar-width:thin;}
+body.mn2 .sg-divisor.mn-antigo{display:none!important;}
+body.mn2 .sb-nav .nbx:not([id]){display:none;}
+body.mn2 .sb-nav .nbx[id]:empty{display:none;}
+body.mn2 .mn-secao{font-family:var(--F,inherit);font-size:10.5px;font-weight:700;letter-spacing:.3px;color:var(--t2);padding:16px 18px 5px;margin-top:6px;border-top:1px solid var(--bd);}
+body.mn2 .sbi{margin:1px 8px;padding:8px 10px;border-radius:8px;border-left:0!important;font-size:12px;overflow:hidden;text-overflow:ellipsis;transition:background .12s,color .12s;}
+body.mn2 .sbi:hover{background:var(--bg4);}
+body.mn2 .sbi.active{background:var(--b2)!important;color:var(--blue)!important;font-weight:600;box-shadow:inset 3px 0 0 var(--blue);}
+body.mn2 .sbi.mn-fixo{font-weight:600;font-size:12.5px;}
+body.mn2 .sb-nav > .sbi:not(.mn-fixo){display:block;margin:2px 8px!important;padding:8px 10px;font-weight:600!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+body.mn2 .sg-hd{margin:2px 8px;padding:8px 10px;border-radius:8px;gap:8px;}
+body.mn2 .sg-hd .sg-lbl{font-size:12px;font-weight:600;color:var(--t1);}
+body.mn2 .sg-hd .mn-ico{width:20px;text-align:center;font-size:13px;flex-shrink:0;}
+body.mn2 .sg-hd:has(+ .sg-body:not(.closed)){background:var(--bg3);}
+body.mn2 .sg-body{margin:0 8px 0 18px;border-left:1px solid var(--bd);max-height:3000px;}
+body.mn2 .sg-body.closed{max-height:0;}
+body.mn2 .sg-body .sbi{margin:1px 0 1px 6px;padding:6px 10px;font-size:11.5px;}
+body.mn2 .sg-body .sg-sub{font-family:var(--F,inherit);font-size:10px;font-weight:700;letter-spacing:.2px;text-transform:none;color:var(--t2);padding:9px 16px 3px;}
+body.mn2 .sb-nav:not(.mn-plan-aberto):not(.mn-buscando) .mn-plan{display:none!important;}
+body.mn2 .sg-hd.mn-plan{margin-left:22px;padding:6px 10px;}
+body.mn2 .sg-hd.mn-plan .sg-lbl{font-weight:500;font-size:11.5px;}
+body.mn2 .sg-body.mn-plan{margin-left:32px;}
+body.mn2 .mn-qt{font-size:10px;color:var(--t2);flex-shrink:0;}
+body.mn2 .sb-nav.mn-plan-aberto .mn-super{background:var(--bg3);}
+body.mn2 .mn-conex{margin-top:2px;}
+body.mn2 .mn-conex summary{cursor:pointer;font-size:10.5px;color:var(--t2);padding:3px 0;list-style-position:inside;}
+body.mn2 .mn-busca{padding:8px 10px 4px;}
+body.mn2 .mn-busca input{width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid var(--bd2);background:var(--bg3);color:var(--t1);font:inherit;font-size:12px;outline:none;}
+body.mn2 .mn-busca input:focus{border-color:var(--blue);box-shadow:0 0 0 2px var(--b2);}
+body.mn2 .mn-vazio{font-size:11px;color:var(--t2);padding:8px 4px 0;}
+body.mn2 .mn-rot{font-size:10px;font-weight:700;color:var(--t2);padding:8px 18px 3px;}
+body.mn2 .sbm{display:block;margin:1px 8px;padding:7px 10px;border-radius:8px;font-size:12px;color:var(--t1);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+body.mn2 .sbm:hover,body.mn2 .sbm:focus-visible{background:var(--bg4);outline:none;}
+body.mn2 .sbm:focus-visible,body.mn2 .sbi:focus-visible,body.mn2 .sg-hd:focus-visible{box-shadow:0 0 0 2px var(--blue);}
+body.mn2 .sbm.mn-top::before{content:'★';color:var(--gold);margin-right:8px;font-size:11px;}
+body.mn2 .mn-grupo-top{margin:2px 0 6px 6px;padding:2px 0 6px;border-bottom:1px dashed var(--bd);}
+body.mn2 .mn-grupo-top .mn-rot{padding:6px 10px 2px;}
+body.mn2 .sbm.mn-g{margin:1px 0;font-size:11.5px;font-weight:600;}
+body.mn2 .sb-nav.mn-buscando .mn-fora,body.mn2 .sb-nav.mn-buscando .mn-secao,body.mn2 .sb-nav.mn-buscando .sg-sub,body.mn2 .sb-nav.mn-buscando .mn-grupo-top{display:none!important;}
 /* ── DIVISORES E SUB-LABELS DO MENU ─────────────────────── */
 .sg-divisor{font-family:var(--M);font-size:9px;letter-spacing:2px;text-transform:uppercase;
   padding:10px 12px 4px;color:var(--t2);margin-top:4px;position:relative;}
@@ -38049,7 +38089,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.731] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.732] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -38065,7 +38105,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.731';
+window.__ATX_BUILD_ID__ = 'ATX-v3.732';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 // v3.690: vale também depois do login (quando o perfil é aplicado) — só enquanto o usuário ainda não navegou por conta própria
 window._abrirCasa = () => { try { if (window._casaFeita || !/^#?$/.test(location.hash) || !document.getElementById('page-dash')?.classList.contains('active')) return; if (typeof _navHist !== 'undefined' && _navHist.length) return; const d = window._telaCasa ? window._telaCasa() : 's0assuntos'; if (d !== 'dash') { nav(d, document.querySelector('.sbi[onclick*="\'' + d + '\'"]')); if (document.getElementById('page-' + d)?.classList.contains('active')) { window._casaFeita = true; try { _navHist.length = 0; } catch (_) {} } } } catch (_) {} };
@@ -38119,5 +38159,7 @@ async function verificarSaude() {
 
 </script>
 
+<!-- v3.732: menu lateral reorganizado (seções, busca, mais usados) — camada sobre o menu existente -->
+<script src="/menu-ui.js?v=3732"></script>
 </body>
 </html>
