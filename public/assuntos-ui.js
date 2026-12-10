@@ -202,7 +202,7 @@
   document.addEventListener('paste', e => { if (!anxAtivo()) return; const fs = Array.from(e.clipboardData?.files || []); if (!fs.length) return; e.preventDefault(); anxArquivos(fs); });
   document.addEventListener('dragover', e => { if (anxAtivo() && e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
   document.addEventListener('drop', e => { if (!anxAtivo() || !e.dataTransfer?.files?.length) return; e.preventDefault(); anxArquivos(e.dataTransfer.files); });
-  (function () { if ($('asAnxCss')) return; const st = document.createElement('style'); st.id = 'asAnxCss'; st.textContent = '.as-anx{display:none;flex-wrap:wrap;gap:6px;padding:8px 14px 0;background:#fff}.as-comp .as-anx{background:transparent;padding:0 4px 8px}.as-anx-i{display:inline-flex;align-items:center;gap:6px;background:#EEF8FA;border:1px solid #CFE0E4;border-radius:12px;padding:4px 8px;font:600 11px Montserrat,sans-serif;color:#0B1B21}.as-anx-i img{width:26px;height:26px;object-fit:cover;border-radius:6px}.as-anx-i em{font-style:normal}.as-anx-i b{cursor:pointer;color:#5E7480;padding:0 2px}.as-clip{background:#fff;border:1.5px solid #DCE8EB;border-radius:16px;padding:9px 11px;cursor:pointer;font-size:15px;line-height:1}.as-clip:hover{background:#EEF8FA}.as-m.u .as-anx-n{display:block;margin-top:5px;font-size:11px;opacity:.8}'; document.head.appendChild(st); })();
+  (function () { if ($('asAnxCss')) return; const st = document.createElement('style'); st.id = 'asAnxCss'; st.textContent = '.as-anx{display:none;flex-wrap:wrap;gap:6px;padding:8px 14px 0;background:#fff}.as-comp .as-anx{background:transparent;padding:0 4px 8px}.as-anx-i{display:inline-flex;align-items:center;gap:6px;background:#EEF8FA;border:1px solid #CFE0E4;border-radius:12px;padding:4px 8px;font:600 11px Montserrat,sans-serif;color:#0B1B21}.as-anx-i img{width:26px;height:26px;object-fit:cover;border-radius:6px}.as-anx-i em{font-style:normal}.as-anx-i b{cursor:pointer;color:#5E7480;padding:0 2px}.as-clip{background:#fff;border:1.5px solid #DCE8EB;border-radius:16px;padding:9px 11px;cursor:pointer;font-size:15px;line-height:1}.as-clip:hover{background:#EEF8FA}.as-m.u .as-anx-n{display:block;margin-top:5px;font-size:11px;opacity:.8}.as-in textarea{background:#fff;color:#0B1B21}.as-in textarea::placeholder{color:#8AA0A8}.as-docin{margin-top:10px;padding-top:10px;border-top:1px solid #DCE8EB}.as-docin table{display:block;overflow-x:auto;max-width:100%}'; document.head.appendChild(st); })();
   // ── Conversa com o item (estilo chat) ─────────────────────────────────────────────────────────────────────────────
   const W = { id: null, item: null, vendo: null, ocupado: false, parcial: '', aba: 'chat' };
   const sep = t => { const i = t.indexOf('<documento>'); if (i < 0) return { chat: t.trim(), doc: null, aberto: false }; const f = t.indexOf('</documento>', i);
@@ -216,12 +216,17 @@
   }
   function bolha(c) {
     if (c.papel === 'user') return '<div class="as-m u"><div class="b">' + esc(c.texto).replace(/\n/g, '<br>') + ((c.anexos || []).length ? '<span class="as-anx-n">📎 ' + c.anexos.map(a => esc(a.nome)).join(', ') + '</span>' : '') + '</div></div>';
-    return '<div class="as-m a"><div class="av">✨</div><div class="b' + (c.teste || c.execucao ? ' tst' : '') + '">' + (c.teste ? '<div class="tt">🧪 Resultado do teste — simulação, nada saiu para fora</div>' : '') + (c.execucao ? '<div class="tt">▶ Execução valendo — nada saiu para fora, só relatório e rascunhos</div>' : '') + md(c.texto) + (c.versao ? '<div class="vv">Texto atualizado → versão ' + c.versao + '</div>' : '') + '</div></div>';
+    return '<div class="as-m a"><div class="av">✨</div><div class="b' + (c.teste || c.execucao ? ' tst' : '') + '">' + (c.teste ? '<div class="tt">🧪 Resultado do teste — simulação, nada saiu para fora</div>' : '') + (c.execucao ? '<div class="tt">▶ Execução valendo — nada saiu para fora, só relatório e rascunhos</div>' : '') + md(c.texto) + (c.versao ? docNaConversa(c) : '') + '</div></div>';
   }
+  // v3.740: em Análise e Relatório a resposta É o texto gerado — ele aparece na própria conversa (antes ficava só na outra aba e o chat mostrava um resumo solto)
+  const respostaNoChat = i => !!i && (i.tipo === 'analise' || i.tipo === 'relatorio');
+  function docNaConversa(c) { const i = W.item, vs = (i && i.versoes) || [], ult = vs.length ? vs[vs.length - 1].n : 0, v = vs.find(x => x.n === c.versao), txt = v && v.conteudo ? v.conteudo : (c.versao === ult ? i.conteudo : '');
+    if (!respostaNoChat(i) || !txt) return '<div class="vv">Texto atualizado → versão ' + c.versao + '</div>';
+    return '<div class="as-docin">' + md(txt) + '</div><div class="vv">Também fica guardado na aba ' + (i.tipo === 'relatorio' ? 'Relatório' : 'Análise') + ' · versão ' + c.versao + '</div>'; }
   function desenhar(manter) {
     const m = $('asModal'), i = W.item; if (!m || !i) return;
     const vend = W.vendo, doc = W.ocupado && W.parcialDoc != null ? W.parcialDoc : (vend ? vend.conteudo : i.conteudo), vs = i.versoes || [], ult = vs.length ? vs[vs.length - 1].n : 0;
-    const feed = (i.conversa || []).map(bolha).join('') + (W.ocupado ? '<div class="as-m a"><div class="av">✨</div><div class="b" id="asLive">' + (W.parcial ? md(W.parcial) : '<span class="as-dots"><i></i><i></i><i></i></span>') + '</div></div>' : '');
+    const feed = (i.conversa || []).map(bolha).join('') + (W.ocupado ? '<div class="as-m a"><div class="av">✨</div><div class="b" id="asLive">' + (W.parcial || (respostaNoChat(i) && W.parcialDoc) ? md(W.parcial || '') + (respostaNoChat(i) && W.parcialDoc ? '<div class="as-docin">' + md(W.parcialDoc) + '</div>' : '') : '<span class="as-dots"><i></i><i></i><i></i></span>') + '</div></div>' : '');
     const ac = (i.acoes || []).map(a => '<button class="as-bt' + (a.forte ? ' p' : '') + '" ' + (W.ocupado ? 'disabled ' : '') + 'onclick="ASSUNTOS.chip(\'' + a.id + '\')">' + esc(a.rotulo) + '</button>').join('');
     const sug = SUG(i).map(t => '<span onclick="ASSUNTOS.msgRapida(this.textContent)">' + esc(t) + '</span>').join('');
     const antes = manter ? m.querySelector('.as-feed')?.scrollTop : null, ta = manter ? m.querySelector('#asMsg')?.value : '';
@@ -297,7 +302,8 @@
   }
   function vivo(p) { // atualiza só os pedaços que mudam (sem redesenhar o modal inteiro a cada trecho)
     const l = $('asLive'), d = $('asDoc'), f = $('asFeed'), perto = f && f.scrollHeight - f.scrollTop - f.clientHeight < 80;
-    if (l) l.innerHTML = p.chat ? md(p.chat) : (p.doc != null ? '<span class="as-dots"><i></i><i></i><i></i></span> escrevendo o texto…' : '<span class="as-dots"><i></i><i></i><i></i></span>');
+    if (l && respostaNoChat(W.item) && p.doc) l.innerHTML = (p.chat ? md(p.chat) : '') + '<div class="as-docin">' + md(p.doc) + (p.aberto ? '<span class="as-cur"></span>' : '') + '</div>';   // v3.740: a análise aparece na conversa enquanto é escrita
+    else if (l) l.innerHTML = p.chat ? md(p.chat) : (p.doc != null ? '<span class="as-dots"><i></i><i></i><i></i></span> escrevendo o texto…' : '<span class="as-dots"><i></i><i></i><i></i></span>');
     if (d && p.doc != null) { d.innerHTML = md(p.doc) + (p.aberto ? '<span class="as-cur"></span>' : ''); if (W.aba === 'doc') d.scrollTop = d.scrollHeight; }
     if (f && perto) f.scrollTop = f.scrollHeight;
   }
