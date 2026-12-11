@@ -707,7 +707,7 @@ Escolha o LAYOUT. O layout é SEMPRE "oferta" (modelo de anúncio que converte, 
 - passos: {"titulo":"até 70","apoio":"até 90 (opcional)","itens":["3 passos, até 32 car."]}
 Regras: marque com **asteriscos duplos** 1 a 3 trechos do título/citação (a dor e o ganho). Português do Brasil, linguagem de negócio, sem termo técnico (ETL, pipeline, dashboard, BI), sem cliente, sem número de resultado inventado.
 Devolva JSON: {"layout":"…", …campos do layout…, "tag":"tema em 2 a 3 palavras", "oferta_titulo":"a oferta em até 50 car. com **destaque**", "oferta_sub":"como/quando recebe, até 55 car. — a entrega é por e-mail e WhatsApp em 1 dia útil"}`;
-    d = JSON.parse(String(await _claudeAuto(sys, usr, 700)).replace(/```json|```/g, '').trim()); } catch (e) { console.warn('[arte organica] IA:', e.message); }
+    d = JSON.parse(String(await _claudeAuto(sys, usr, 700, 18000)).replace(/```json|```/g, '').trim()); } catch (e) { console.warn('[arte organica] IA:', e.message); }   // v3.742: 18 s de prazo — sem resposta, a arte sai com a manchete padrão em vez de travar a etapa
   if (!d || !d.layout) d = { layout: 'oferta', titulo: 'Onde a **IA gera resultado** na sua empresa?', apoio: 'Descubra as oportunidades na **sua empresa** e quais priorizar.', itens: ['Vendas', 'Financeiro', 'Operações', 'Atendimento'], cta: 'Receber meu Mapa de Oportunidades', tag: 'IA nos negócios' };   // v3.727: sem resposta da IA, sai o modelo de oferta
   // v3.731: toda arte do agente sai no modelo "oferta". Se a IA devolver outro layout, a manchete é aproveitada e o resto vem do padrão.
   if (d.layout !== 'oferta') d = { ...d, layout: 'oferta', titulo: String(d.titulo || d.citacao || 'Onde a **IA gera resultado** na sua empresa?').substring(0, 110), apoio: 'Descubra as oportunidades na **sua empresa** e quais priorizar.', itens: null, cta: null };
@@ -716,7 +716,9 @@ Devolva JSON: {"layout":"…", …campos do layout…, "tag":"tema em 2 a 3 pala
   if (!d.oferta_titulo) d.oferta_titulo = OF.titulo ? '**' + OF.titulo + '**' : '**Mapa de Oportunidades com IA**, grátis';
   d.oferta_sub = _canalOferta(d.oferta_sub || OF.sub || 'por e-mail e WhatsApp em 1 dia útil').substring(0, 60);
   const url_qr = lpUrl({ rede, campanha, curto: true });
-  const r = await fetch(base + '/api/media', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'arte_organica', payload: { dados: d, url_qr, variacao: variacao == null ? Math.floor(Math.random() * 1000) : variacao, origem: 'arte-organica' } }) });
+  const ctl = new AbortController(), tmA = setTimeout(() => ctl.abort(), 22000); let r;
+  try { r = await fetch(base + '/api/media', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'arte_organica', payload: { dados: d, url_qr, variacao: variacao == null ? Math.floor(Math.random() * 1000) : variacao, origem: 'arte-organica' } }) }); }
+  catch (e) { throw new Error(e.name === 'AbortError' ? 'a montagem da arte demorou mais de 22 s' : 'montagem da arte: ' + e.message); } finally { clearTimeout(tmA); }
   const m = await r.json().catch(() => ({})); if (!r.ok || !m.success || !m.url) throw new Error(m.error || 'arte não montada (HTTP ' + r.status + ')');
   try { await _kvMc(_KV_ARTE_ULT, [d.layout, ...ult].slice(0, 3)); } catch (_) {}
   return { url: m.url, layout: d.layout, url_qr, dados: d };
@@ -1650,7 +1652,8 @@ async function filaProcessar({ lote } = {}) {
   // v3.46: se travou NO AGENDAMENTO, o post pode já ter ido ao Metricool — não reenvia sozinho (evita post duplicado)
   await sql`UPDATE autocampanha_fila SET status = 'falhou', erro = 'interrompido durante o agendamento — confira no Metricool se o post foi criado antes de reenviar', atualizado_em = NOW()
     WHERE status = 'processando' AND etapa = 'agendar' AND atualizado_em < NOW() - INTERVAL '3 minutes'`;
-  await sql`UPDATE autocampanha_fila SET status = 'pendente' WHERE status = 'processando' AND etapa <> 'agendar' AND atualizado_em < NOW() - INTERVAL '3 minutes'`;
+  // v3.742: a etapa cortada no meio (tempo da função esgotado) agora CONTA tentativa — antes voltava para a fila sem contar e podia girar para sempre
+  await sql`UPDATE autocampanha_fila SET status = 'pendente', tentativas = COALESCE(tentativas, 0) + 1, erro = COALESCE(erro, 'etapa interrompida por tempo — nova tentativa') WHERE status = 'processando' AND etapa <> 'agendar' AND atualizado_em < NOW() - INTERVAL '3 minutes'`;
   // v3.46: pega o item de forma ATÔMICA — o cron (1/min) e a tela (a cada 2s) disputavam o mesmo item e
   // o mesmo post podia ser agendado duas vezes no Metricool
   const cand = lote
@@ -1673,6 +1676,8 @@ async function filaProcessar({ lote } = {}) {
     await sql`UPDATE autocampanha_fila SET status = ${t >= 3 || agendarFinal ? 'falhou' : 'pendente'}, tentativas = ${t}, erro = ${(agendarFinal ? 'agendamento falhou — confira no Metricool antes de reenviar: ' : '') + String(msg).substring(0, 260)}, atualizado_em = NOW() WHERE id = ${it.id}`;
     return { id: it.id, etapa: it.etapa, erro: msg, tentativa: t, desistiu: t >= 3 || it.etapa === 'agendar' };
   };
+  const T0f = Date.now();
+  if ((it.tentativas || 0) >= 3 && it.etapa !== 'agendar') { it.tentativas = 2; return await falhar('a etapa "' + it.etapa + '" foi interrompida por tempo 3 vezes'); }   // v3.742
   const base = (process.env.MEDIA_PUBLIC_BASE || 'https://atlantyx-os.vercel.app').replace(/\/$/, '');
   const NEG = 'animal, monkey, ape, dog, cat, bird, cartoon, anime, illustration, character, mascot, toy, childish, fantasy, text, letters, words, watermark, logo, close-up face, distorted, blurry, low quality';
   // v2.73: STORY — texto curto + fundo vertical 9:16 + composição com título/oferta/link (JPEG)
@@ -1727,11 +1732,12 @@ async function filaProcessar({ lote } = {}) {
       // texto do post — nunca mais só do "ângulo" em 3 palavras, que deixava o Ideogram inventar.
       // v3.483: arte no padrão do anúncio pago (manchete + benefícios + tela do sistema); só cai na foto do Ideogram se a arte falhar
       try { const pedir = () => arteOrganica({ texto: it.texto, rede: (Array.isArray(it.redes) ? it.redes[0] : String(it.redes || '').replace(/[{}"]/g, '').split(',')[0]) || 'linkedin', campanha: 'auto-' + it.data });
-        let ar; try { ar = await pedir(); } catch (e1) { console.warn('[autocampanha] arte falhou, tentando de novo:', e1.message); await new Promise(r => setTimeout(r, 1500)); ar = await pedir(); }   // v3.739: uma falha passageira não derruba mais a arte
+        let ar; try { ar = await pedir(); } catch (e1) { if (Date.now() - T0f > 22000) throw e1; console.warn('[autocampanha] arte falhou, tentando de novo:', e1.message); await new Promise(r => setTimeout(r, 1500)); ar = await pedir(); }   // v3.739: uma falha passageira não derruba mais a arte
         const prox = it.apenas_rascunho ? 'fim' : 'agendar';
         await sql`UPDATE autocampanha_fila SET imagem_url = ${ar.url}, etapa = ${prox}, status = ${prox === 'fim' ? 'pronto' : 'pendente'}, erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`;
         return { id: it.id, etapa: 'imagem', ok: true, proxima: prox, arte: 'padrao' };
       } catch (e) { console.warn('[autocampanha] arte no padrão falhou, usando foto:', e.message); it._arteErro = String(e.message || e).slice(0, 110); }   // v3.713: o motivo da arte entra no aviso do card
+      if (Date.now() - T0f > 30000) throw new Error('sem tempo para o gerador de foto nesta rodada');   // v3.742: não deixa a função estourar os 60 s (a etapa volta e tenta de novo)
       const cena = it.imagem_prompt || `Professional corporate photograph illustrating: ${String(it.texto || '').replace(/\s+/g, ' ').substring(0, 220)}. Setting: energy utility control room or modern data center with dashboards.`;
       const prompt = `${cena} Photorealistic corporate photography, B2B technology consulting, natural light, shallow depth of field, navy blue and gold color accents.`;
       const r = await fetch(base + '/api/image-gen', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1933,11 +1939,11 @@ async function _autoCampanhaAgendarUmANTIGO({ post, blog_id, redes } = {}) {
 
 const HORARIOS_PADRAO = ['08:30', '12:15', '17:30'];
 
-async function _claudeAuto(system, user, maxTokens = 700) {
+async function _claudeAuto(system, user, maxTokens = 700, ms = 50000) {
   const _modeloRapido = process.env.CLAUDE_MODEL_RAPIDO || 'claude-haiku-4-5-20251001';
   const _aceitaPrefill = !/(opus-4-[6-9]|sonnet-4-[6-9]|sonnet-5|opus-5|fable|mythos)/i.test(_modeloRapido);
   if (!process.env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY não configurada');
-  const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 50000);
+  const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), ms);
   const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal: ctrl.signal,
     headers: { 'Content-Type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
     // v2.66: Haiku para os textos da autocampanha — o Sonnet levava 8–14s e estourava o limite de
@@ -2750,8 +2756,10 @@ function _problemasFuturos(fut) {
 async function campanhaCompleta({ forcar = false, onPasso = () => {}, ativarAnuncio = false, dias = 0 } = {}) {   // v3.731: dias > 0 = gerar para os próximos N dias (pedido no chat do agente)
   const DIAS_PEDIDOS = Math.max(0, Math.min(14, Math.floor(Number(dias) || 0)));
   const hojeSP = _hojeSP(), ult = await _kvMc('mkt:camp_completa').catch(() => null);
-  if (!forcar && ult?.data === hojeSP && !ult.erro) return { pulado: 'já rodou hoje', ...ult };
+  // v3.742: só o ciclo que TERMINOU fecha o dia. Início sem fim há mais de 6 min = execução cortada no meio (tempo esgotado) → roda de novo.
+  if (!forcar && ult?.data === hojeSP && (ult.ok || (!ult.erro && ult.iniciado_em && Date.now() - Date.parse(ult.iniciado_em) < 6 * 60000))) return { pulado: ult.ok ? 'já rodou hoje' : 'em andamento', ...ult };
   await _kvMc('mkt:camp_completa', { data: hojeSP, iniciado_em: new Date().toISOString() }).catch(() => {});
+  const T0 = Date.now(), resta = () => 235000 - (Date.now() - T0);   // orçamento de tempo: a função tem 300 s; o que é opcional é pulado quando o tempo aperta
   const R = { data: hojeSP, passos: [], ajustes: [], problemas: [], campanhas: [] }, passo = (ok, t) => { R.passos.push({ ok, t }); try { onPasso((ok ? '✓ ' : '✗ ') + t + '\n'); } catch (_) {} };
   const memo = (await _kvMc('mkt:aprendizados').catch(() => null)) || {}, hist = Array.isArray(memo.historico) ? memo.historico : [];
   try {
@@ -2781,7 +2789,8 @@ async function campanhaCompleta({ forcar = false, onPasso = () => {}, ativarAnun
       else passo(!er.length, `LinkedIn: página da Atlantyx + perfil pessoal — ${okN} post(s) espelhado(s) no pessoal em 7 dias` + (er.length ? `; ${er.length} falharam (${String(er[er.length - 1].erro || '').slice(0, 80)})` : '')); } catch (_) {}
     // 3) concorrência + ICP (1x por semana)
     let conc = memo.concorrencia_texto || '', renovou = false;
-    if (!memo.concorrencia_em || memo.concorrencia_em < _addDias(hojeSP, -6)) {
+    if ((!memo.concorrencia_em || memo.concorrencia_em < _addDias(hojeSP, -6)) && resta() < 170000) passo(true, 'Concorrência: pesquisa adiada para a próxima rodada (faltou tempo hoje)' + (conc ? '; usei a anterior' : ''));
+    else if (!memo.concorrencia_em || memo.concorrencia_em < _addDias(hojeSP, -6)) {
       try { conc = await _claudeEstrategia('Você é analista de inteligência competitiva B2B no Brasil. Pesquise na web e responda em português, objetivo.',
         `A Atlantyx (engenharia de dados, indicadores/BI, IA aplicada e software sob medida para empresas médias e grandes no Brasil; clientes do setor de energia e financeiro) quer VENDER mais. Pesquise 4 a 6 concorrentes e consultorias semelhantes (no Brasil) e resuma em até 450 palavras: quem são, posicionamento, ofertas e iscas de captura, ângulos e formatos de conteúdo que usam (LinkedIn/Instagram), o que parece funcionar e as BRECHAS que a Atlantyx pode ocupar. Não copie textos nem marcas. Cite o nome da empresa e o que viu; se não achou algo, diga.`,
         { tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 4 }], max: 2500, ms: 70000 }); renovou = true; passo(true, 'Pesquisei a concorrência na web e achei as brechas'); }
@@ -2801,12 +2810,19 @@ async function campanhaCompleta({ forcar = false, onPasso = () => {}, ativarAnun
     const disponivel = Math.max(0, Math.round((tetoMensal - comprometido) * 100) / 100), diasRestantes = Math.max(1, new Date(Number(hojeSP.slice(0, 4)), Number(hojeSP.slice(5, 7)), 0).getDate() - Number(hojeSP.slice(8, 10)) + 1), verbaDia = Math.min(disponivel, Math.floor(disponivel / diasRestantes * 100) / 100);
     const compacto = p => ({ id: String(p.id), quando: _quandoPost(p), redes: (p.providers || []).map(x => String(x.network).toLowerCase()), texto: String(p.text || '').replace(/\s+/g, ' ').slice(0, 220), imagens: (p.media || p.medias || []).length });
     const SYS = `Você é o gerente de marketing da Atlantyx e seu objetivo é VENDER: gerar leads do ICP certo, que viram reunião e proposta. REGRAS: no máximo ${CAMPANHAS_POR_DIA} campanhas por dia; você analisa TODAS as campanhas já publicadas e TODAS as futuras, aprende, e corrige o que estiver errado nas futuras. Português do Brasil. Nunca invente número: use só os DADOS fornecidos. Nunca cite clientes reais por nome nos textos. ${ICP_TEXTO}\nOFERTA da página de captura (todo post/anúncio promete só isto): ${OFERTA_LP}`;
-    const USR_BASE = `HOJE: ${hojeSP}\n\nDADOS REAIS (30 dias):\n${dados || '(indisponíveis hoje)'}\n\nCAMPANHAS PUBLICADAS (45 dias): ${publicados} publicadas com sucesso, ${comErro.length} com erro. Últimas:\n${JSON.stringify(estados.slice(-40).map(x => ({ ...compacto(x.p), estado: x.e.estado, motivo: x.e.motivo || undefined })))}\n\nCAMPANHAS FUTURAS AGENDADAS (${futuros.length}):\n${JSON.stringify(futuros.slice(0, 60).map(compacto))}\n\nPROBLEMAS JÁ ACHADOS NAS FUTURAS (por regra): ${JSON.stringify(R.problemas.slice(0, 30))}\n\nANÚNCIOS PAGOS: ${JSON.stringify(pagosResumo)}\n\nO QUE JÁ APRENDEMOS:\n${hist.slice(-5).map(h => `- ${h.data}: ${(h.aprendizados || []).join(' | ')} || mudanças: ${(h.mudancas || []).join(' | ')}`).join('\n') || '(primeiro ciclo)'}\n\nCONCORRÊNCIA:\n${conc || '(sem pesquisa)'}\n\nMÍDIA PAGA: teto R$ ${tetoMensal}/mês; comprometido R$ ${comprometido}; verba para um anúncio HOJE: R$ ${verbaDia}.`;
+    const USR_BASE = `HOJE: ${hojeSP}\n\nDADOS REAIS (30 dias):\n${String(dados || '(indisponíveis hoje)').slice(0, 14000)}\n\nCAMPANHAS PUBLICADAS (45 dias): ${publicados} publicadas com sucesso, ${comErro.length} com erro. Últimas:\n${JSON.stringify(estados.slice(-40).map(x => ({ ...compacto(x.p), estado: x.e.estado, motivo: x.e.motivo || undefined })))}\n\nCAMPANHAS FUTURAS AGENDADAS (${futuros.length}):\n${JSON.stringify(futuros.slice(0, 60).map(compacto))}\n\nPROBLEMAS JÁ ACHADOS NAS FUTURAS (por regra): ${JSON.stringify(R.problemas.slice(0, 30))}\n\nANÚNCIOS PAGOS: ${JSON.stringify(pagosResumo)}\n\nO QUE JÁ APRENDEMOS:\n${hist.slice(-5).map(h => `- ${h.data}: ${(h.aprendizados || []).join(' | ')} || mudanças: ${(h.mudancas || []).join(' | ')}`).join('\n') || '(primeiro ciclo)'}\n\nCONCORRÊNCIA:\n${conc || '(sem pesquisa)'}\n\nMÍDIA PAGA: teto R$ ${tetoMensal}/mês; comprometido R$ ${comprometido}; verba para um anúncio HOJE: R$ ${verbaDia}.`;
     const PB_USR = pbc ? '\n\n' + pbc.texto : '';
     const JSON_A = `\n\nDevolva SOMENTE JSON, curto e direto (frases de até 20 palavras): {"leitura":"2-3 frases: o que funcionou e o que não, com números","aprendizados":["3 a 5 novos"],"icp":{"quem_compra":"","dores":[""],"gatilhos":[""],"mensagens_que_funcionam":[""],"evitar":[""]},"concorrentes":[{"nome":"","posicionamento":"","brecha":""}],"mudancas":["o que muda daqui para frente"],"campanhas_do_dia":[{"vertical_id":"","angulo_id":"","nome":"nome curto","angulo":"ângulo único e específico","objetivo":"","meta_leads":0}],"anuncios":{"pausar":[{"id":"id de anúncio ACTIVE caro ou sem resposta","motivo":""}],"novo":{"criar":true,"tema":"","publico_obs":"","motivo":""}},"riscos":[""]}\nEm campanhas_do_dia traga exatamente ${CAMPANHAS_POR_DIA} ângulos DIFERENTES entre si e diferentes dos já agendados. Se o PLAYBOOK trouxe ângulos escolhidos, siga-os: 1 campanha para cada um, na mesma ordem, copiando vertical_id e angulo_id, usando a linguagem, as dores e o gatilho da vertical. No máximo 3 concorrentes.`;
     const JSON_B = `\n\nDevolva SOMENTE JSON: {"futuros_reescrever":[{"id":"id de post FUTURO com problema","motivo":"","novo_texto":"texto completo novo, mantendo EXATAMENTE os mesmos links do original"}]}\nNo máximo 4, só posts com problema real (fora do ICP, oferta errada, texto fraco ou repetido). Se não houver problema real, devolva a lista vazia.`;
-    const chamar = async (extra, max) => { try { return _jsonDe(await _claudeEstrategia(SYS, USR_BASE + PB_USR + extra, { max, ms: 120000 })); } catch (e) { if (!/demorou/.test(e.message)) throw e; return _jsonDe(await _claudeEstrategia(SYS, USR_BASE + PB_USR + extra, { max: Math.round(max * 0.7), ms: 90000 })); } };
-    let est; try { const [A, B] = await Promise.all([chamar(JSON_A, 3500), chamar(JSON_B, 3000).catch(() => ({ futuros_reescrever: [] }))]); est = { ...A, futuros_reescrever: B.futuros_reescrever || [] }; passo(true, 'Aprendi com os resultados e defini o que muda'); } catch (e) { throw new Error('Não consegui montar a estratégia do dia: ' + e.message); }    R.est = est; R.concorrencia = conc; R.verba = { teto: tetoMensal, comprometido, disponivel, dia: verbaDia };
+    // v3.742: as chamadas respeitam o tempo que resta, e a falha da IA NÃO cancela mais o dia — as campanhas saem com os ângulos do Playbook
+    const prazo = teto => Math.max(25000, Math.min(teto, resta() - 75000));
+    const chamar = async (extra, max) => { try { return _jsonDe(await _claudeEstrategia(SYS, USR_BASE + PB_USR + extra, { max, ms: prazo(110000) })); } catch (e) { if (!/demorou|JSON|overload|529|500|rate/i.test(e.message) || resta() < 110000) throw e; return _jsonDe(await _claudeEstrategia(SYS, USR_BASE + PB_USR + extra, { max: Math.round(max * 0.7), ms: prazo(80000) })); } };
+    let est; try { const [A, B] = await Promise.all([chamar(JSON_A, 3500), resta() > 150000 ? chamar(JSON_B, 3000).catch(() => ({ futuros_reescrever: [] })) : Promise.resolve({ futuros_reescrever: [] })]); est = { ...A, futuros_reescrever: B.futuros_reescrever || [] }; passo(true, 'Aprendi com os resultados e defini o que muda'); }
+    catch (e) { if (/n[ãa]o configurada|\[401\]|\[403\]|invalid x-api-key|authentication|credit balance/i.test(String(e.message))) throw new Error('Não consegui montar a estratégia do dia: ' + e.message);   // sem chave ou sem crédito de IA: nada adiante funcionaria
+      R.estrategia_erro = String(e.message || e).slice(0, 160);
+      est = { leitura: '', aprendizados: [], mudancas: [], icp: memo.icp || {}, concorrentes: [], futuros_reescrever: [], anuncios: {}, riscos: ['A análise de hoje não foi feita pela IA (' + R.estrategia_erro + '): as campanhas seguiram o Playbook, sem aprendizado novo.'],
+        campanhas_do_dia: (pbc?.sels || []).map(x => ({ vertical_id: x.vertical_id, angulo_id: x.angulo_id, nome: `${x.vertical_nome} · ${x.angulo_nome}`.slice(0, 55), angulo: x.angulo_nome, objetivo: 'Gerar leads do ICP e convertê-los em reuniões', meta_leads: 0 })) };
+      passo(false, 'A IA não montou a estratégia do dia (' + R.estrategia_erro + '). Segui assim mesmo: as campanhas de hoje usam ' + (pbc?.sels?.length ? 'os ângulos do Playbook' : 'o ICP padrão') + '.'); }    R.est = est; R.concorrencia = conc; R.verba = { teto: tetoMensal, comprometido, disponivel, dia: verbaDia };
     // 5) corrige as futuras: reescreve o que a IA apontou (links preservados, fora do ICP barrado) e desfaz conflitos de horário
     if (leuMc) {
       const TOKEN = process.env.METRICOOL_USER_TOKEN, USERID = process.env.METRICOOL_USER_ID, BLOGID = process.env.METRICOOL_BLOG_ID; let nTexto = 0, nHora = 0, fRecusado = 0; const fTexto = [], fHora = [];
@@ -2867,7 +2883,8 @@ async function campanhaCompleta({ forcar = false, onPasso = () => {}, ativarAnun
       const atual = await _kvMc('mkt:camp_hoje').catch(() => null); await _kvMc('mkt:camp_hoje', { data: hojeSP, itens: [...(atual?.data === hojeSP ? atual.itens || [] : []), ...R.itens] }).catch(() => {}); }
     // 8) anúncio pago do dia (dentro do teto; nasce PAUSADO)
     const jaTem = pagos.some(r => (r.estado_meta || r.estado) !== 'DELETED' && !r.encerrada && String(r.fim || '') >= hojeSP);
-    if (est.anuncios?.novo?.criar && !jaTem) {
+    if (est.anuncios?.novo?.criar && !jaTem && resta() < 40000) passo(false, 'Anúncio pago: não criei hoje por falta de tempo na rodada (as campanhas orgânicas foram para a fila).');
+    else if (est.anuncios?.novo?.criar && !jaTem) {
       if (verbaDia < 6) passo(false, 'Anúncio pago: sem verba hoje (R$ ' + verbaDia.toFixed(2) + '; mínimo R$ 6/dia). Teto mensal R$ ' + tetoMensal);
       else try {
         const diarioAd = Math.floor(verbaDia / 2 * 100) / 100; if (diarioAd < 6) throw new Error('verba de hoje (R$ ' + verbaDia.toFixed(2) + ') não dá para 2 dias de anúncio com mínimo de R$ 6/dia'); const fimAd = _addDias(hojeSP, 1);
