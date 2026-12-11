@@ -42,3 +42,20 @@ test('funil por campanha: cada etapa conta quem chegou até ela', () => {
   assert.equal(a.qualificados, 2); assert.equal(a.reunioes, 2); assert.equal(a.propostas, 1);   // o contato 5 tem dois negócios: vale o mais avançado (cliente) assert.equal(a.clientes, 1); assert.equal(a.fora_da_floresta, 1);
   assert.equal(b.plantados, 1); assert.equal(b.perdidos, 1); assert.deepEqual(funilPorCampanha([], {}), {});
 });
+
+// v3.743 — prospecção por tema: público próprio, tema e cor no funil
+import { limparProspeccao, CORES_CAMPANHA } from '../lib/campanha-alvo.js';
+test('prospecção por tema: cargos, setor e cor da campanha valem no lugar dos da vertical', () => {
+  const c = camp({ vertical_id: 'energia', plano: { tipo: 'proprio', publico: 'x', dor: 'cadastro desatualizado', oferta: 'Conversa sobre o projeto' }, prospeccao: { cargos: 'Gerente de Cadastro, Diretor Comercial; Gerente de Faturamento', setor: 'utilities', palavras: 'energia elétrica', local: 'Brazil', tema: 'higienização de cadastro', cor: '#E85D04' } });
+  const al = alvoDaCampanha(c, pb, ANGULOS);
+  assert.deepEqual(al.cargos, ['Gerente de Cadastro', 'Diretor Comercial', 'Gerente de Faturamento']); assert.equal(al.setor, 'utilities'); assert.equal(al.local, 'Brazil');
+  assert.equal(al.tematica, true); assert.equal(al.completo, true); assert.deepEqual(al.falta, [], 'campanha temática não exige ângulo do Playbook'); assert.equal(al.cor, '#E85D04');
+  const t = tagDe(al); assert.equal(t.cor, '#E85D04'); assert.equal(t.tema, 'higienização de cadastro'); assert.equal(t.oferta, 'Conversa sobre o projeto');
+  const b = briefingDaTag(t); assert.match(b, /PROSPECÇÃO POR TEMA/); assert.match(b, /higienização de cadastro/); assert.match(b, /Conversa sobre o projeto/); assert.match(b, /nem número de resolução/);
+});
+test('limparProspeccao recusa cor fora da paleta e devolve null quando vazio', () => {
+  assert.equal(limparProspeccao({}), null); assert.equal(limparProspeccao(null), null);
+  assert.equal(limparProspeccao({ tema: 'x', cor: 'red;background:url(x)' }).cor, null); assert.equal(limparProspeccao({ tema: 'x', cor: CORES_CAMPANHA[1][0] }).cor, CORES_CAMPANHA[1][0]);
+  assert.equal(limparProspeccao({ cargos: Array.from({ length: 30 }, (_, i) => 'Cargo ' + i) }).cargos.length, 14);
+});
+test('campanha sem prospecção por tema continua como antes', () => { const al = alvoDaCampanha(camp({ vertical_id: 'energia' }), pb, ANGULOS); assert.equal(al.tematica, false); assert.equal(al.cor, null); assert.equal(tagDe(al).cor, undefined); assert.match(briefingDaTag(tagDe(al)), /CAMPANHA DE ORIGEM/); });

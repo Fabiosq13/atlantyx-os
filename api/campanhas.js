@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { TIPOS, STATUS_NOME, utmCampanha, utmConteudo, statusDe, validarPlano, metasDoPlano, briefingDoPlano, consolidar, linksAcao, slugRef, chavesAcao } from '../lib/campanha-macro.js';
 import { K_VIGENTE, planoSimular } from '../lib/plano-estrategico.js';
 import { ANGULOS, K_PB } from '../lib/playbook.js';
-import { alvoDaCampanha, funilPorCampanha, K_CAMP_TAG } from '../lib/campanha-alvo.js'; // v3.736
+import { alvoDaCampanha, funilPorCampanha, K_CAMP_TAG, limparProspeccao, CORES_CAMPANHA } from '../lib/campanha-alvo.js'; // v3.736
 // api/campanhas.js — v3.255 · CAMPANHAS DE MARKETING (visão única)
 // Campanha = período + objetivo + orçamento + metas + PLANO (o Plano Estratégico vigente ou um plano próprio) e as AÇÕES
 // de vários canais. Guardada no kv_store (mkt:campanhas), sem tabela nova. Os números vêm do que o sistema já registra:
@@ -77,6 +77,7 @@ async function opcoes() {
   const P = vig?.plano; const sim = P ? planoSimular(P) : null;
   const pb = await playbook();   // v3.736: vertical e ângulo do Playbook no cadastro da campanha
   return { tipos: TIPOS, status_nome: STATUS_NOME, digitais, disparos, webinars, tv,
+    cores: CORES_CAMPANHA,
     playbook: pb ? { verticais: pb.verticais.filter(v => v.status !== 'pausada').map(v => ({ id: v.id, nome: v.nome, decisores: v.decisores || [], angulos: (v.angulos || []).filter(a => a.status !== 'pausado').map(a => ({ id: a.angulo_id, nome: a.nome || (ANGULOS.find(z => z.id === a.angulo_id) || {}).nome || a.angulo_id })) })), angulos: ANGULOS.map(a => ({ id: a.id, nome: a.nome })) } : null,
     plano: P ? { versao: vig.versao, nome: P.nome, horizonte: P.horizonte, aprovado_em: vig.aprovado_em, midia: P.midia,
       alavancas: P.alavancas.filter(a => a.status !== 'pausada').map(a => ({ id: a.id, nome: a.nome, grupo: a.grupo, status: a.status, oferta: a.oferta, publico: a.publico, dor: a.dor, prova: a.prova, peso_campanha: a.peso_campanha, ...(sim.linhas.find(l => l.id === a.id) || {}), receita_nova: a.receita_nova })) } : null };
@@ -103,6 +104,8 @@ async function salvar(b, usuario) {
   // v3.736: vertical e ângulo do Playbook — é o que liga a campanha à busca no Apollo e ao discurso da abordagem
   const slug = v => /^[a-z0-9_-]{1,40}$/.test(String(v || '')) ? String(v) : null;
   if ('vertical_id' in x) c.vertical_id = slug(x.vertical_id); if ('angulo_id' in x) c.angulo_id = slug(x.angulo_id);
+  if ('prospeccao' in x) c.prospeccao = limparProspeccao(x.prospeccao);   // v3.743: público próprio, tema e cor no funil
+  if (x.id_fixo && !atual && /^cmp_[a-z0-9_]{3,40}$/.test(x.id_fixo) && !L.some(z => z.id === x.id_fixo)) c.id = x.id_fixo;
   if (!c.utm) c.utm = utmCampanha(nome, inicio, L.map(z => z.utm));
   await gravar(atual ? L.map(z => z.id === c.id ? c : z) : [c, ...L]); return { campanha: c };
 }
@@ -142,7 +145,21 @@ async function digitaisSoltas(L) {
       origem: /auto/i.test(x.origem + ' ' + x.tipo + ' ' + x.id) ? 'Autocampanha' : x.origem || null, tipo_acao: /anunc|ads|patroc|meta|google/i.test(String(x.canal || '') + ' ' + String(x.origem || '') + ' ' + String(x.tipo || '')) ? 'anuncio' : 'digital' }))];
   } catch (e) { return []; }
 }
+// v3.743: campanha de prospecção por tema pedida pelo fundador em 11/12/2026 — criada UMA vez (se ele apagar, não volta)
+async function semearTematica() {
+  try { if (await kv('mkt:seed:cadastro_energia')) return; const hoje = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10), fim = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+    if ((await lista()).some(c => c.id === 'cmp_cadastro_energia')) { await kv('mkt:seed:cadastro_energia', { em: new Date().toISOString(), ja_existia: true }); return; }
+    await salvar({ campanha: { id_fixo: 'cmp_cadastro_energia', nome: 'Prospecção · Cadastro de clientes em distribuidoras de energia', objetivo: 'Marcar reuniões com gerentes e diretores das áreas de cadastro de clientes de empresas de energia elétrica', inicio: hoje, fim, janela_dias: 90, orcamento: 0, vertical_id: 'energia',
+      plano: { tipo: 'proprio', objetivo: 'Abrir conversas para projetos de higienização de cadastro e adequação às regras da ANEEL', publico: 'Gerentes e diretores de cadastro de clientes, serviços comerciais, faturamento, atendimento e regulação em distribuidoras e empresas de energia elétrica',
+        oferta: 'Conversa de 30 minutos para mostrar como conduzimos um projeto de higienização do cadastro de clientes e de enquadramento às regras de cadastro da ANEEL', dor: 'cadastro de clientes desatualizado, duplicado ou incompleto; risco de descumprir as regras de cadastro da ANEEL; retrabalho em faturamento, cobrança e atendimento',
+        prova: '17 anos de mercado em dados; experiência no setor de energia', mensagem: 'Cadastro limpo e enquadrado na regulação reduz retrabalho e risco: a Atlantyx executa o projeto de ponta a ponta, com dados e IA', racional: 'Campanha de prospecção por tema criada a pedido do fundador em 11/12/2026' },
+      prospeccao: { cargos: ['Gerente de Cadastro', 'Coordenador de Cadastro', 'Gerente Comercial', 'Diretor Comercial', 'Gerente de Serviços Comerciais', 'Gerente de Faturamento', 'Gerente de Relacionamento com Clientes', 'Diretor de Clientes', 'Gerente de Atendimento', 'Gerente de Regulação', 'Gerente de Assuntos Regulatórios', 'Gerente de Recuperação de Receita'],
+        setor: 'utilities', palavras: 'energia elétrica, distribuidora de energia', local: 'Brazil', tema: 'higienização do cadastro de clientes e enquadramento às regras de cadastro da ANEEL em empresas de energia elétrica', cor: '#E85D04' } } }, 'sistema');
+    await kv('mkt:seed:cadastro_energia', { em: new Date().toISOString() });
+  } catch (e) { console.warn('[campanhas] semente temática:', e.message); }
+}
 async function inicio() {
+  await semearTematica();
   const L = await lista(), col = await coletar(L), vig = await vigente();
   return { campanhas: L.map(c => { const r = consolidar(c, col); return { id: c.id, nome: c.nome, objetivo: c.objetivo, inicio: c.inicio, fim: c.fim, utm: c.utm, plano: c.plano, orcamento: c.orcamento, metas: c.metas, n_acoes: (c.acoes || []).length, tipos: [...new Set((c.acoes || []).map(a => a.tipo))], status: r.status, totais: r.totais, ritmo: r.ritmo, fechada_em: c.fechamento?.em || null }; }),
     plano_vigente: vig?.plano ? { versao: vig.versao, nome: vig.plano.nome } : null, status_nome: STATUS_NOME, tipos: TIPOS, digitais_soltas: await digitaisSoltas(L) };
