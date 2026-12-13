@@ -98,3 +98,30 @@ test('geração com IA: junta tese e detalhes por vertical, preserva status apre
   const e = pb.verticais.find(v => v.id === 'energia'); assert.equal(e.status, 'validada'); assert.equal(e.angulos.length, 1); assert.ok(!/cpfl/i.test(JSON.stringify(pb)));
   assert.ok(pb.verticais.find(v => v.id === 'industria').angulos.length >= 4);          // manteve o detalhe anterior
 });
+
+// v3.744 — ângulos do estudo de mercado (IA na América Latina) no Playbook
+test('v3.744: os ângulos do estudo existem na biblioteca, sem número nem nome de cliente', () => {
+  const E = PB.ANGULOS.filter(a => a.estudo); assert.deepEqual(E.map(a => a.id), ['fator_humano', 'legado_ia', 'eficiencia', 'ti_negocio']);
+  for (const a of E) for (const t of [a.principio, a.formato, a.mensagem]) { assert.ok(!/\d/.test(t), 'sem número: ' + t); assert.ok(!/%|pesquisa|estudo/i.test(a.formato + a.mensagem), 'gancho e mensagem não citam a pesquisa'); }
+  assert.match(PB.LEITURA_MERCADO, /RESISTÊNCIA CULTURAL/); assert.match(PB.LEITURA_MERCADO, /NUNCA cite percentual/);
+});
+test('v3.744: Playbook novo já nasce com eles e o briefing leva a leitura de mercado', () => {
+  const pb = PB.playbookInicial(null);
+  for (const v of pb.verticais) { const ids = v.angulos.map(a => a.angulo_id); assert.equal(v.angulos.length, 8); assert.ok(ids.includes('fator_humano')); const a = v.angulos.find(x => x.angulo_id === 'fator_humano'); assert.equal(a.peso, 1.5); assert.ok(a.mensagem.includes(v.nome)); assert.ok(!/\{(dor|setor|gatilho)\}/.test(a.gancho + a.mensagem)); }
+  assert.match(PB.briefingPlaybook(pb, []), /LEITURA DE MERCADO/); assert.match(PB.briefingVendas(pb, 'iara'), /LEITURA DE MERCADO/);
+});
+test('v3.744: Playbook já guardado ganha os ângulos uma única vez, sem passar de 8 e sem mexer nos existentes', () => {
+  const antigo = PB.playbookInicial(null); antigo.verticais.forEach(v => { v.angulos = v.angulos.filter(a => !['fator_humano', 'legado_ia', 'eficiencia', 'ti_negocio'].includes(a.angulo_id)); });
+  antigo.verticais[0].angulos[0].status = 'pausado'; antigo.verticais.push({ ...antigo.verticais[1], id: 'saude', nome: 'Saúde', angulos: antigo.verticais[1].angulos.slice(0, 7).map(a => ({ ...a, id: 'saude__' + a.angulo_id })).concat([{ id: 'saude__janela', angulo_id: 'janela', nome: 'Janela', hipotese: '', gancho: '', mensagem: '', cta: '', canais: [], peso: 1, status: 'ativo' }, { id: 'saude__lacuna', angulo_id: 'lacuna', nome: 'Lacuna', hipotese: '', gancho: '', mensagem: '', cta: '', canais: [], peso: 1, status: 'ativo' }]) });
+  const g = PB.garantirAngulosEstudo(antigo); assert.equal(g.mudou, true);
+  assert.equal(g.pb.verticais[0].angulos.length, 8); assert.equal(g.pb.verticais[0].angulos[0].status, 'pausado'); assert.deepEqual(g.pb.verticais[0].angulos.slice(5).map(a => a.angulo_id), ['fator_humano', 'legado_ia', 'ti_negocio']);
+  const saude = g.pb.verticais.find(v => v.id === 'saude'); assert.ok(saude.angulos.length <= 8, 'respeita o teto');
+  assert.match(g.pb.log.at(-1).texto, /Ângulos do estudo de mercado/);
+  const de_novo = PB.garantirAngulosEstudo(g.pb); assert.equal(de_novo.mudou, false, 'idempotente'); assert.equal(de_novo.pb.log.length, g.pb.log.length);
+  const N = PB.playbookNormalizar(g.pb); assert.ok(N.verticais[0].angulos.some(a => a.angulo_id === 'legado_ia'), 'sobrevive à normalização');
+});
+test('v3.744: playbookVigente grava o Playbook enxertado', async () => {
+  const antigo = PB.playbookInicial(null); antigo.verticais.forEach(v => { v.angulos = v.angulos.slice(0, 5); }); const mem = { [PB.K_PB]: antigo }; let gravou = 0;
+  const kv = { get: async k => mem[k] ?? null, set: async (k, v) => { mem[k] = v; gravou++; } };
+  const r = await PB.playbookVigente(kv, null); assert.ok(gravou >= 1); assert.ok(mem[PB.K_PB].verticais.every(v => v.angulos.some(a => a.angulo_id === 'fator_humano'))); assert.equal(r.pb.verticais[0].angulos.length, 8);
+});
