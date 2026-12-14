@@ -210,14 +210,20 @@ async function termoImportar({ arquivo_nome, cabecalho = {}, empresas = [], forc
   if (!String(cabecalho.numero_termo || '').trim() && arquivo_nome === 'gerado-dos-marcos') cabecalho = { ...cabecalho, numero_termo: (await termoProximoNumero()).numero }; // v3.419
   // v2.86: bloqueia a criação de um SEGUNDO termo com o mesmo número + projeto — era assim que as notas
   // de uma pessoa iam para um registro e as de outra para o outro. Só cria se o usuário confirmar.
-  if (!forcar_duplicado && cabecalho.numero_termo) {
+  // v3.754: termo importado de PLANILHA recebe o número do sistema (próximo da sequência). O número que veio na planilha fica anotado junto do nome do arquivo.
+  const doExcel = !!arquivo_nome && arquivo_nome !== 'gerado-dos-marcos', numPlanilha = String(cabecalho.numero_termo || '').trim();
+  if (!forcar_duplicado && (cabecalho.numero_termo || doExcel)) {
     const sql0 = await getSql();
     const alvo = String(cabecalho.numero_termo).trim().replace(/^0+/, '').split('/')[0].trim();
-    const ex = await sql0`SELECT id, numero_termo, projeto, status, periodo_medicao, criado_em FROM termos_faturamento
-      WHERE LTRIM(SPLIT_PART(TRIM(COALESCE(numero_termo,'')), '/', 1), '0') = ${alvo}`;
+    const ex = alvo ? await sql0`SELECT id, numero_termo, projeto, status, periodo_medicao, criado_em FROM termos_faturamento
+      WHERE LTRIM(SPLIT_PART(TRIM(COALESCE(numero_termo,'')), '/', 1), '0') = ${alvo}` : [];
     const normP = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
     // v3.753: termo RECORRENTE (sustentação mensal) repete o número todo mês — só é duplicado se o Período de Medição cair no MESMO mês (ou se um dos dois não tiver mês legível)
     const mesmo = ex.filter(x => (!cabecalho.projeto || !x.projeto || normP(x.projeto) === normP(cabecalho.projeto) || normP(x.projeto).includes(normP(cabecalho.projeto)) || normP(cabecalho.projeto).includes(normP(x.projeto))) && _mesmoTermo(cabecalho.periodo_medicao, x.periodo_medicao));
+    // v3.754: como o número agora é dado pelo sistema, o duplicado de planilha se reconhece também por PROJETO + MÊS (o número da planilha deixa de ser a referência)
+    if (!mesmo.length && doExcel && cabecalho.projeto && _mesDoPeriodo(cabecalho.periodo_medicao)) {
+      const rec = await sql0`SELECT id, numero_termo, projeto, status, periodo_medicao FROM termos_faturamento WHERE COALESCE(status,'') <> 'cancelado' ORDER BY criado_em DESC NULLS LAST LIMIT 600`;
+      const m0 = _mesDoPeriodo(cabecalho.periodo_medicao); mesmo.push(...rec.filter(x => x.projeto && normP(x.projeto) === normP(cabecalho.projeto) && _mesDoPeriodo(x.periodo_medicao) === m0)); }
     if (mesmo.length) {
       const e = new Error(`Já existe o termo nº ${mesmo[0].numero_termo} (${mesmo[0].projeto || 'sem projeto'}, ${mesmo[0].status}, período ${mesmo[0].periodo_medicao || '—'}). Importar de novo cria um DUPLICADO e as notas ficam divididas entre os dois.`);
       e.dica = 'Para atualizar o termo existente, abra-o no Kanban e use Editar. Se for mesmo um termo diferente com o mesmo número, confirme a importação.';
@@ -226,6 +232,7 @@ async function termoImportar({ arquivo_nome, cabecalho = {}, empresas = [], forc
   }
   if (!empresas.length) throw new Error('Nenhuma empresa/rateio encontrado no arquivo — confira se a aba "Termo_Aceite" tem a tabela "Valores e Rateios entre as Empresas"');
   const sql = await getSql();
+  if (doExcel) { cabecalho = { ...cabecalho, numero_termo: (await termoProximoNumero()).numero }; if (numPlanilha && numPlanilha !== cabecalho.numero_termo) arquivo_nome = String(arquivo_nome).substring(0, 180) + ' · nº na planilha: ' + numPlanilha; }
   const id = novoId('termo');
   const valorTotal = empresas.reduce((s, e) => s + num(e.valor_parcela), 0);
   await sql`INSERT INTO termos_faturamento
@@ -242,7 +249,7 @@ async function termoImportar({ arquivo_nome, cabecalho = {}, empresas = [], forc
               ${String(e.cnpj || '').replace(/[^0-9]/g, '') || null})`;
   }
   console.log(`[Faturamento] Termo importado: ${id} · ${cabecalho.projeto} · ${empresas.length} empresa(s) · total R$ ${valorTotal}`);
-  return await termoGet({ id });
+  const tg = await termoGet({ id }); return doExcel ? { ...tg, numero_gerado: cabecalho.numero_termo, numero_planilha: numPlanilha || null } : tg;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
