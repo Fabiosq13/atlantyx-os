@@ -612,7 +612,7 @@ async function roteiroSalvar(b, usuario) {
   const socios = RT.socStatus((await kv(RT.K_SOCIOS)) || {}), R = RT.roteiroAplicar(await kv(RT.K_ROTEIRO), b, usuario, { socios });
   await kv(RT.K_ROTEIRO, R); return { roteiro: R, status: RT.roteiroStatus(R, { socios, reunioesFeitas: await reunioesFeitas() }), socios };
 }
-async function roteiroSugerir({ n, pedido }) {
+async function _roteiroCtx({ n, pedido, respostaTela }) {
   const q = RT.PERGUNTAS.find(p => p.n === Number(n)); if (!q) throw Object.assign(new Error('Etapa inválida'), { status: 400 });
   const [A, prem, r] = await Promise.all([contextoAmplo(false).catch(() => null), premissasCtx(), kv(RT.K_ROTEIRO)]); // premissasCtx já traz renúncias, sócios e cadeiras
   const R = RT.roteiroNormalizar(r), anteriores = RT.PERGUNTAS.filter(p => p.n < q.n && R.etapas[p.n].resposta.trim()).map(p => `${p.n}. ${p.titulo} [${R.etapas[p.n].estado}] ${R.etapas[p.n].resposta.substring(0, 900)}`).join('\n');
@@ -620,9 +620,25 @@ async function roteiroSugerir({ n, pedido }) {
 Regras: (1) Números da Atlantyx só os que estão nos DADOS DA EMPRESA — cite a origem ("financeiro, últimos 12 meses"). (2) NUNCA apresente número de mercado, tamanho de mercado, múltiplo ou dado de concorrente como fato: se mencionar algo externo, escreva "(não verificado — fonte: ...)" ou "a confirmar". (3) Não use nomes de clientes; fale em "clientes de energia", "banco", etc. (4) É um RASCUNHO: termine com 1 a 3 perguntas que só o fundador pode responder. (5) Respeite a lista do que NÃO fazer. (6) Português do Brasil, direto, no máximo ~25 linhas, em tópicos curtos.${q.motores ? ' (7) Para cada motor sugira defender, evoluir ou transformar, com o porquê.' : ''}`;
   let pesq = ''; if (q.n <= 6) { try { const P0 = await kv(PQ.K_PESQUISA), ia = await mercadoIA(); pesq = PQ.pesquisaResumoTexto(P0, PQ.pesquisaStatus(P0, { mercado_ia: ia })) + (ia ? '\nANÁLISE DE MERCADO DA IA (1.4, NÃO VERIFICADA — tratar como hipótese): maturidade ' + (ia.panorama?.maturidade || '?') + '; atratividade ' + (ia.porter?.atratividade_geral || '?') + '; concorrentes citados: ' + (ia.concorrentes || []).map(c => c.nome).join(', ') : ''); } catch (_) {} }
   const socDet = q.n === RT.ETAPA_SOCIOS ? RT.sociosResumoTexto((await kv(RT.K_SOCIOS)) || {}, { detalhe: true }) : '';
-  const usr = `ETAPA ${q.n} — ${q.titulo}\nO que cobrir: ${q.guia}\n${socDet ? socDet + '\n' : ''}${pesq ? pesq + '\n' : ''}${pedido ? 'PEDIDO DO FUNDADOR: ' + String(pedido).substring(0, 800) + '\n' : ''}\nRESPOSTA ATUAL DESTA ETAPA: ${R.etapas[q.n].resposta.substring(0, 2000) || '(vazia)'}\n\nETAPAS ANTERIORES:\n${anteriores || '(nenhuma respondida)'}\n\nPREMISSAS, PLANO E RENÚNCIAS:\n${prem.substring(0, 6000)}\n\nDADOS DA EMPRESA (vivos): ${A ? JSON.stringify({ ano_atual: A.ano_atual, historico: A.historico, motores_12m: A.motores_12m, metas_por_ano: A.metas_por_ano, carteira_contratada: A.carteira_contratada?.total_previsto_13m, pessoas: A.pessoas?.ativos, propostas_12m: A.propostas_12m, contratos: A.contratos, projecao: A.projecao_3anos, erros: A.erros }).substring(0, 9000) : '(indisponíveis agora)'}`;
+  const usr = `ETAPA ${q.n} — ${q.titulo}\nO que cobrir: ${q.guia}\n${socDet ? socDet + '\n' : ''}${pesq ? pesq + '\n' : ''}${pedido ? 'PEDIDO DO FUNDADOR: ' + String(pedido).substring(0, 800) + '\n' : ''}\nRESPOSTA ATUAL DESTA ETAPA: ${String(respostaTela != null ? respostaTela : R.etapas[q.n].resposta).substring(0, 2000) || '(vazia)'}\n\nETAPAS ANTERIORES:\n${anteriores || '(nenhuma respondida)'}\n\nPREMISSAS, PLANO E RENÚNCIAS:\n${prem.substring(0, 6000)}\n\nDADOS DA EMPRESA (vivos): ${A ? JSON.stringify({ ano_atual: A.ano_atual, historico: A.historico, motores_12m: A.motores_12m, metas_por_ano: A.metas_por_ano, carteira_contratada: A.carteira_contratada?.total_previsto_13m, pessoas: A.pessoas?.ativos, propostas_12m: A.propostas_12m, contratos: A.contratos, projecao: A.projecao_3anos, erros: A.erros }).substring(0, 9000) : '(indisponíveis agora)'}`;
+  return { q, sys, usr };
+}
+async function roteiroSugerir({ n, pedido }) {
+  const { q, sys, usr } = await _roteiroCtx({ n, pedido });
   const sugestao = await claude(sys, [{ role: 'user', content: usr }], 1500);
   return { n: q.n, sugestao, aviso: 'Sugestão do ATLAS — revise, ajuste e só então valide. Nada foi salvo.' };
+}
+// v3.756: CONVERSA com a IA de estratégia dentro de cada pergunta da Trilha guiada. Mesmo contexto da sugestão (números vivos, premissas,
+// renúncias, etapas anteriores, pesquisa) + o texto que está na tela. Nada é salvo: a conversa vive na tela e só o fundador grava e valida.
+async function roteiroConversar({ n, mensagens, resposta_atual }) {
+  const conv = RT.conversaLimpar(mensagens); if (!conv.length) throw Object.assign(new Error('Escreva a pergunta para a IA de estratégia'), { status: 400 });
+  const { q, sys, usr } = await _roteiroCtx({ n, respostaTela: resposta_atual });
+  const sysC = sys.replace('(4) É um RASCUNHO: termine com 1 a 3 perguntas que só o fundador pode responder.', '(4) Esta é uma CONVERSA sobre a etapa: responda ao que o fundador perguntou, sem repetir o contexto. Discorde quando os dados não sustentarem a ideia dele e diga o que falta para decidir. Quando ele pedir um texto para a resposta da etapa, escreva o texto pronto para colar. Se faltar um dado que só ele tem, pergunte.')
+    + ' Você não salva nem valida nada: quem grava e valida a resposta é o fundador, na tela.';
+  const msgs = [{ role: 'user', content: 'CONTEXTO DA ETAPA (dados do sistema, não é pergunta):\n' + usr }, { role: 'assistant', content: 'Contexto lido. Qual é a sua pergunta sobre esta etapa?' }, ...conv];
+  const resposta = await claude(sysC, msgs, 1500);
+  if (!resposta) throw Object.assign(new Error('A IA não respondeu — tente de novo'), { status: 502 });
+  return { n: q.n, resposta };
 }
 async function naoFazerSalvar({ item, remover }, usuario) {
   const atual = RT.naoFazerNormalizar((await kv(RT.K_NAO_FAZER))?.itens);
@@ -882,7 +898,7 @@ async function handler(req, res) {
       plano_estr_restaurar: () => planoEstrRestaurar(b), plano_estr_inicial: async () => ({ plano: planoInicial() }),
       plano_estr_sugerir: () => planoEstrSugerir(), plano_estr_ajuste_decidir: () => planoEstrAjusteDecidir(b, usuario),
       // v3.341: trilha guiada (5 anos) — só o fundador; nao_fazer_checar é aberto a quem usa a Esteira (só devolve o aviso)
-      roteiro_obter: () => (soFundador(req), roteiroObter()), roteiro_salvar: () => (soFundador(req), roteiroSalvar(b, usuario)), roteiro_sugerir: () => (soFundador(req), roteiroSugerir(b)),
+      roteiro_obter: () => (soFundador(req), roteiroObter()), roteiro_salvar: () => (soFundador(req), roteiroSalvar(b, usuario)), roteiro_sugerir: () => (soFundador(req), roteiroSugerir(b)), roteiro_conversar: () => (soFundador(req), roteiroConversar(b)),
       nao_fazer_listar: async () => (soFundador(req), { nao_fazer: RT.naoFazerNormalizar((await kv(RT.K_NAO_FAZER))?.itens) }), nao_fazer_salvar: () => (soFundador(req), naoFazerSalvar(b, usuario)),
       nao_fazer_importar_plano: () => (soFundador(req), naoFazerImportarPlano(usuario)),
       nao_fazer_checar: async () => ({ conflitos: RT.naoFazerChecar((await kv(RT.K_NAO_FAZER))?.itens, [b.titulo, b.texto].filter(Boolean).join(' \n ').substring(0, 6000)) }),

@@ -15,7 +15,7 @@
     const d = await r.json().catch(() => ({ success: false, error: r.status === 504 ? 'A IA demorou demais — tente de novo' : 'HTTP ' + r.status }));
     if (!d.success) throw Object.assign(new Error(d.error || 'falha'), { codigo: d.codigo, faltam: d.faltam }); return d;
   }
-  let PQ = null, PQd = null, JOR = null, box = null, sub = 'pesquisa', D = null, sel = 1, sug = {}, NF = null, CAL = null, ORC = null, regrasAbertas = false;
+  let PQ = null, PQd = null, JOR = null, box = null, sub = 'pesquisa', D = null, sel = 1, sug = {}, conv = {}, convOcupado = 0, NF = null, CAL = null, ORC = null, regrasAbertas = false;
   const COR = { vazia: 'var(--t3)', rascunho: 'var(--gold)', validada: 'var(--green,#22d3a3)' };
   const chip = (t, c) => `<span style="font-size:9.5px;font-family:var(--M);text-transform:uppercase;padding:1px 6px;border-radius:8px;border:1px solid ${c};color:${c};white-space:nowrap;">${esc(t)}</span>`;
 
@@ -70,7 +70,7 @@
         ${st.alertas.map(a => `<div style="margin-top:6px;font-size:11px;color:var(--gold);">⚠ ${esc(a)}</div>`).join('')}
         ${dadosVivos}${motores}
         <label class="fl" for="esttResp" style="margin-top:8px;">Resposta</label>
-        <textarea class="fta" id="esttResp" style="min-height:200px;font-size:12.5px;" placeholder="Escreva com suas palavras. Use 🧠 Sugestão do ATLAS para um primeiro rascunho.">${esc(e.resposta)}</textarea>
+        <textarea class="fta" id="esttResp" style="min-height:200px;font-size:12.5px;" placeholder="Escreva com suas palavras. Use 🧠 Sugestão do ATLAS para um primeiro rascunho ou converse com a IA de estratégia logo abaixo.">${esc(e.resposta)}</textarea>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:6px;">
           <div><label class="fl" for="esttResp2">Responsável</label><input class="fi" id="esttResp2" value="${esc(e.responsavel)}" placeholder="ex.: fundador"></div>
           <div><label class="fl" for="esttData">Data</label><input class="fi" type="date" id="esttData" value="${esc(e.data || '')}"></div></div>
@@ -85,6 +85,7 @@
           <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;"><b style="font-size:12px;">🧠 Sugestão do ATLAS</b><span style="font-size:10px;color:var(--t3);">${esc(sg.aviso || '')}</span></div>
           <div style="font-size:12px;line-height:1.6;white-space:pre-wrap;">${esc(sg.sugestao)}</div>
           <div style="display:flex;gap:6px;margin-top:6px;"><button class="btn btn-g" style="font-size:10.5px;" onclick="ESTT.usarSug(${q.n},false)">⤵ Usar como rascunho</button><button class="btn btn-g" style="font-size:10.5px;" onclick="ESTT.usarSug(${q.n},true)">＋ Acrescentar ao texto</button><button class="btn btn-g" style="font-size:10.5px;" onclick="ESTT.descartarSug(${q.n})">Descartar</button></div></div>` : ''}
+        ${conversaHtml(q.n)}
         <div style="display:flex;gap:6px;margin-top:12px;justify-content:space-between;">${q.n > 1 ? `<button class="btn btn-g" style="font-size:10.5px;" onclick="ESTT.etapa(${q.n - 1})">← ${q.n - 1}</button>` : '<span></span>'}${q.n < Q.length ? `<button class="btn btn-g" style="font-size:10.5px;" onclick="ESTT.etapa(${q.n + 1})">${q.n + 1} →</button>` : ''}</div>
       </div></div></div>`;
   }
@@ -101,6 +102,29 @@
       nota(e.message, 'error');
     }
   }
+  // v3.756: conversa com a IA de estratégia dentro da pergunta (vive só na tela; nada é salvo)
+  function conversaHtml(n) {
+    const C = conv[n] || [];
+    const falas = C.map((m, i) => m.role === 'user'
+      ? `<div style="margin:8px 0 0 40px;background:var(--bg3,rgba(127,127,127,.12));border-radius:8px;padding:7px 10px;font-size:12px;line-height:1.55;white-space:pre-wrap;">${esc(m.content)}</div>`
+      : `<div style="margin:8px 40px 0 0;border:1px solid rgba(124,156,255,.4);background:rgba(124,156,255,.06);border-radius:8px;padding:8px 10px;"><div style="font-size:12px;line-height:1.6;white-space:pre-wrap;">${esc(m.content)}</div><div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;"><button class="btn btn-g" style="font-size:10.5px;" onclick="ESTT.convUsar(${n},${i},false)">⤵ Usar como resposta</button><button class="btn btn-g" style="font-size:10.5px;" onclick="ESTT.convUsar(${n},${i},true)">＋ Acrescentar à resposta</button></div></div>`).join('');
+    return `<div style="margin-top:14px;border-top:1px solid var(--b1,rgba(127,127,127,.25));padding-top:10px;">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><b style="font-size:12.5px;">💬 Conversar com a IA de estratégia sobre esta pergunta</b>${C.length ? `<a href="#" style="font-size:10.5px;" onclick="event.preventDefault();ESTT.convLimpar(${n})">limpar conversa</a>` : ''}</div>
+      <div style="font-size:10.5px;color:var(--t3);margin-top:2px;">Ela lê os números vivos, as etapas anteriores, as renúncias e o texto que está no campo acima. A conversa não é salva e ela não grava nada: quem salva e valida é você.</div>
+      <div id="esttConv">${falas}${convOcupado === n ? '<div style="margin-top:8px;font-size:11px;color:var(--t3);">⏳ IA de estratégia pensando com os números…</div>' : ''}</div>
+      <div style="display:flex;gap:6px;margin-top:8px;align-items:flex-end;"><textarea class="fta" id="esttConvTxt" aria-label="Pergunta para a IA de estratégia" style="min-height:54px;font-size:12.5px;flex:1;" placeholder="Ex.: o que os números dizem sobre isso? · critique a minha resposta · reescreva mais curto · o que falta para eu validar?" onkeydown="if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();ESTT.convEnviar(${n});}"></textarea><button class="btn btn-p" id="esttConvBt" onclick="ESTT.convEnviar(${n})" ${convOcupado ? 'disabled' : ''}>Enviar</button></div>
+    </div>`;
+  }
+  const guardar = () => ({ r: $('esttResp')?.value, p: $('esttResp2')?.value, d: $('esttData')?.value, m: lerMotores() });
+  function convRedesenhar(n, rascunho) { if (sel !== n || sub !== 'roteiro') return; const k = guardar(); roteiro(); restaurar(k); const t = $('esttConvTxt'); if (t && rascunho != null) t.value = rascunho; const c = $('esttConv'); if (c && c.lastElementChild) c.lastElementChild.scrollIntoView({ block: 'nearest' }); }
+  async function convEnviar(n) {
+    const t = $('esttConvTxt'), txt = (t?.value || '').trim(); if (convOcupado) return; if (!txt) return nota('Escreva a pergunta para a IA de estratégia', 'error');
+    conv[n] = [...(conv[n] || []), { role: 'user', content: txt }]; convOcupado = n; convRedesenhar(n, '');
+    try { const r = await api('roteiro_conversar', { n, mensagens: conv[n], resposta_atual: sel === n ? ($('esttResp')?.value ?? null) : null }); conv[n] = [...conv[n], { role: 'assistant', content: r.resposta }]; convOcupado = 0; convRedesenhar(n, ''); }
+    catch (e) { conv[n] = conv[n].slice(0, -1); convOcupado = 0; convRedesenhar(n, txt); nota(e.message, 'error'); }
+  }
+  function convUsar(n, i, somar) { const t = $('esttResp'), m = (conv[n] || [])[i]; if (!t || !m) return; if (!somar && t.value.trim() && !confirm('Trocar o texto que está no campo Resposta por esta fala da IA?')) return; t.value = somar && t.value.trim() ? t.value.trim() + '\n\n' + m.content : m.content; t.focus(); nota('Texto no campo — revise e clique em 💾 Salvar rascunho'); }
+  function convLimpar(n) { if (!confirm('Apagar esta conversa? Ela não foi salva em lugar nenhum.')) return; delete conv[n]; convRedesenhar(n); }
   async function sugerir(n) {
     const b = $('esttBtSug'); if (b) { b.disabled = true; b.textContent = '⏳ ATLAS pensando com os números…'; }
     try { sug[n] = await api('roteiro_sugerir', { n }); } catch (e) { nota(e.message, 'error'); }
@@ -390,7 +414,7 @@
   async function pesApagar() { if (!confirm('Apagar o exercício pessoal salvo? Não dá para desfazer.')) return; try { await api('pessoal_salvar', { apagar: true }); SO.pessoal = null; pesEd = null; nota('Apagado'); socDesenhar(); } catch (e) { nota(e.message, 'error'); } }
 
   window.ESTT = { pqPreencherIA, pqSet, pqAdd, pqDel, pqPar, pqSalvar, pqImportar, pqGerarIA, pqRedesenhar: () => pesquisa(), render, regras: () => { regrasAbertas = !regrasAbertas; desenhar(); }, sub: k => { if (sub === 'roteiro' && k !== 'roteiro' && sujo() && !confirm('A resposta desta etapa tem mudanças não salvas. Sair sem salvar?')) return; sub = k; desenhar(); },
-    etapa, salvar, sugerir, usarSug, descartarSug, nfSalvar, nfEditar, nfAtivo, nfRemover, nfImportar, nfTestar,
+    etapa, salvar, sugerir, usarSug, descartarSug, convEnviar, convUsar, convLimpar, nfSalvar, nfEditar, nfAtivo, nfRemover, nfImportar, nfTestar,
     calAno: a => { calAno = a; calendario(); }, jorFeito, jorCheck, jorIrChecklist, jorIrPergunta, jorNotas, jorData, pessoaAdd, pessoaDel, jorDecisao, jorDecisaoDel, calFeito, calCheck, calNotas, gatilho, gatilhoResolver,
     orcSem: s => orcamento(s), orcSug: () => orcDesenhar(true), orcSalvar, socCampo, socAdd, socDel, socSalvar, socAcordo, cadCampo, cadTempo, cadItem, cadItemCampo, cadItemDel, cadSalvar, pesCampo, pesSalvar, pesApagar, _estado: () => ({ D, CAL, ORC, SO }) };
 })();
