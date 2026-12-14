@@ -46,11 +46,11 @@ test('Contato frio com telefone sobe para o Frio qualificado em 12 horas', () =>
   assert.equal(frioParaQualificar(c({ desde: ha(40), nivel: 0 }), agora), false); assert.equal(frioParaQualificar(c({ desde: ha(40), tipo: 'negocio' }), agora), false);
   assert.equal(frioParaQualificar(c({ desde: ha(40) }), agora, { excluido: true }), false); assert.equal(frioParaQualificar(c({ desde: ha(40), etapa: 'abordado' }), agora), false);
 });
-test('Frio qualificado vai para o WhatsApp em 6 horas; pendência de briefing não segura, sem nível segura', () => {
+test('Frio qualificado vai para o WhatsApp em 1 dia; pendência de briefing não segura, sem nível segura', () => {
   const agora = Date.parse('2026-12-14T15:00:00Z'), ha = h => new Date(agora - h * 3600000).toISOString(), q = (o = {}) => c({ etapa: 'frio_qualificado', nivel: 2, pendencias_fq: [], ...o });
-  assert.equal(prontoParaWhats(q({ desde: ha(6) }), agora), true); assert.equal(prontoParaWhats(q({ desde: ha(5) }), agora), false);
-  assert.equal(prontoParaWhats(q({ desde: ha(9), pendencias_fq: ['falta gancho público com link verificável'] }), agora), true); assert.equal(prontoParaWhats(q({ desde: ha(9), pendencias_fq: ['falta a linha de setor do briefing'] }), agora), true);
-  assert.equal(prontoParaWhats(q({ desde: ha(9), pendencias_fq: ['sem nível (fora do perfil ou ainda não calculado)'] }), agora), false);
+  assert.equal(prontoParaWhats(q({ desde: ha(24) }), agora), true); assert.equal(prontoParaWhats(q({ desde: ha(23) }), agora), false);
+  assert.equal(prontoParaWhats(q({ desde: ha(30), pendencias_fq: ['falta gancho público com link verificável'] }), agora), true); assert.equal(prontoParaWhats(q({ desde: ha(30), pendencias_fq: ['falta a linha de setor do briefing'] }), agora), true);
+  assert.equal(prontoParaWhats(q({ desde: ha(30), pendencias_fq: ['sem nível (fora do perfil ou ainda não calculado)'] }), agora), false);
   assert.deepEqual(pendenciasDuras(q({ pendencias_fq: ['falta gancho público', 'sem telefone válido'] })), ['sem telefone válido']);
 });
 import { paraRemarketing } from '../lib/floresta-esteira.js';
