@@ -4,6 +4,7 @@ import { casarReceitas, casarDespesas, compararReceitasSistema, compararDespesas
 import { veredito as dupVeredito, chaveGrupo as dupChave, ROTULO as DUP_ROT } from '../lib/duplicidade-qb.js'; // v3.252
 import { analisar as impAnalisar, proximoVencimento as impProxVenc, jaCadastrada as impJaCad, casarCadastradas as impCasarCad, classificar as impClassificar } from '../lib/impostos-recorrentes.js'; // v3.266
 import { apurar as chApurar, norm as chNorm, pessoaDia as chPessoaDia } from '../lib/custo-hora.js';
+import * as FP from '../lib/fin-painel.js'; // v3.757: Painel BI do Dashboard Financeiro
 import * as MC from '../lib/margem-caixa.js'; // v3.517 // v3.455
 import * as PAGC from '../lib/pag-colab.js'; // v3.455: folha de colaboradores (Maestro)
 import { termoPendencias, etapaPrazo, previsaoPagamento } from '../lib/termo-regras.js'; // v3.129 · v3.196 prazo por etapa
@@ -287,6 +288,7 @@ async function handler(req, res) {
       projetado_fontes:      () => projetadoFontes(params),   // dem_mv0x0jbvp5sp: colunas Recorrente / Propostas (pond.) da tela Projetado
       // v3.04: DRE mensal real (QuickBooks) — base do Business Plan dinâmico da Atlantyx
       dre_mensal:            () => dreMensal(params),
+      painel_despesas:       () => painelDespesas(params),   // v3.757: Painel BI — ranking de despesas por conta + mês a mês
       dre_arvore:            () => dreArvore(params),        // v3.122: DRE completa com drill-down
       caixa_detalhe:         () => caixaDetalhe(params),
       fin_v2:                () => finV2(params),            // v3.127: Dashboard Financeiro v2 (especificação · 6 telas)
@@ -391,7 +393,7 @@ async function handler(req, res) {
     // v3.69: telas que consultam o QuickBooks levavam ~10s a cada abertura (QA-001/006/009/016/019/021).
     // Resultado guardado no banco: até 3 min devolve na hora; até 12h devolve o último na hora marcado como
     // "desatualizado" e a tela pede a versão nova em seguida (params._forcar). Botão Atualizar força.
-    const CACHE_FIN = { dashboard_financeiro: 1, fluxo_detalhado: 1, extrato_diario: 1, extrato_mensal: 1, painel_resumo: 1, resultado_kpis: 1, fin_v2: 1, metas_empresa_status: 1, grafico_caixa_meta: 1, grafico_orcamento_real: 1 }; // v3.301: + metas (o cartão esgotava os 30 s)
+    const CACHE_FIN = { dashboard_financeiro: 1, fluxo_detalhado: 1, extrato_diario: 1, extrato_mensal: 1, painel_resumo: 1, resultado_kpis: 1, fin_v2: 1, metas_empresa_status: 1, grafico_caixa_meta: 1, grafico_orcamento_real: 1, painel_despesas: 1 }; // v3.301: + metas (o cartão esgotava os 30 s)
     if (CACHE_FIN[action]) {
       const { _forcar, _max_idade, ...pChave } = params || {};
       // v3.232: chamadas internas (TV, vendas, rito) pedem dado de no máximo alguns minutos — antes aceitavam até 12 h
@@ -5846,6 +5848,20 @@ async function dreArvore({ data_inicio, data_fim, mes, ano, metodo = 'Cash' } = 
   const receita = arvore.find(x => x.grupo === 'Income')?.total || 0;
   return { dre: { de: ini, ate: fim, metodo: metodo === 'Cash' ? 'caixa' : 'competência', colunas: cols.slice(1).map(t => /total/i.test(t) ? 'Total' : t), receita_total: receita, arvore,
     qb_relatorio_url: (process.env.QB_SANDBOX === 'true' ? 'https://app.sandbox.qbo.intuit.com' : 'https://app.qbo.intuit.com') + '/app/reportv2?token=PANDL' } };
+}
+// v3.757: PAINEL BI do Dashboard Financeiro — despesas do período por conta (com variação contra o período anterior de mesmo
+// tamanho) e despesas mês a mês nos 12 meses que fecham no fim do período. Três leituras da DRE do QuickBooks em paralelo;
+// se a do período anterior ou a dos 12 meses falhar, o ranking sai mesmo assim e a falha vai em "avisos".
+async function painelDespesas({ data_inicio, data_fim, mes, ano, metodo = 'Cash' } = {}) {
+  if (!qbConfigurado()) return { erro: 'QuickBooks não configurado' };
+  const { ini, fim } = _drePeriodo({ data_inicio, data_fim, mes, ano }), ant = FP.periodoAnterior(ini, fim), j12 = FP.janela12(fim);
+  const [A, B, C] = await Promise.allSettled([dreArvore({ data_inicio: ini, data_fim: fim, metodo }), ant ? dreArvore({ data_inicio: ant.de, data_fim: ant.ate, metodo }) : null, j12 ? dreArvore({ data_inicio: j12.de, data_fim: j12.ate, metodo }) : null]);
+  if (A.status === 'rejected' || !A.value?.dre) throw new Error('DRE do período: ' + (A.reason?.message || A.value?.erro || 'sem resposta do QuickBooks'));
+  const avisos = [];
+  if (B.status === 'rejected' || (ant && !B.value?.dre)) avisos.push('Sem a DRE do período anterior — a variação não foi calculada');
+  if (C.status === 'rejected' || (j12 && !C.value?.dre)) avisos.push('Sem a DRE dos últimos 12 meses — o gráfico mês a mês ficou vazio');
+  return { painel_despesas: { de: ini, ate: fim, anterior: ant, regime: A.value.dre.metodo, receita: A.value.dre.receita_total, grupos: FP.GRUPOS_DESP,
+    ranking: FP.rankingDespesas(A.value.dre.arvore, B.value?.dre?.arvore), mensal: FP.despesasPorMes(C.value?.dre), avisos, atualizado_em: new Date().toISOString() } };
 }
 const _QB_TIPO_TELA = [[/^(invoice|fatura)/i, 'invoice'], [/^(bill payment|pagamento de conta|pagto)/i, 'billpayment'], [/^(bill|conta a pagar|conta$)/i, 'bill'], [/^(expense|despesa)/i, 'expense'],
   [/^(check|cheque)/i, 'check'], [/^(deposit|dep[oó]sito)/i, 'deposit'], [/^(journal|lan[cç]amento|di[aá]rio)/i, 'journal'], [/^(payment|recebimento|pagamento)/i, 'recvpayment'],
