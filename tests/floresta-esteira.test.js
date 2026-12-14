@@ -17,7 +17,7 @@ test('frio qualificado: com pendência sai em 2 dias úteis; sem pendência espe
 test('abordagem telefônica: prazo estourado ou ligações esgotadas → e-mail', () => {
   const l = (t, o = {}) => c({ etapa: 'ligacao', ligacao: { tentativas: t, max: 4, sla: 7 }, ...o });
   assert.equal(destinoEsteira(l(0), 7), null, 'ainda no prazo'); assert.match(destinoEsteira(l(0), 8).motivo, /0 de 4 ligações/); assert.match(destinoEsteira(l(4), 2).motivo, /4 ligações sem resultado/);
-  assert.equal(destinoEsteira(l(0, { respondeu_whats: true }), 20).fica, true, 'quem respondeu no WhatsApp precisa de gente'); assert.equal(destinoEsteira(l(0, { iara_desfecho: 'sem_interesse' }), 20).fica, true);
+  assert.equal(destinoEsteira(l(0, { respondeu_whats: true }), 20).fica, true, 'quem respondeu no WhatsApp precisa de gente'); assert.equal(destinoEsteira(l(0, { iara_desfecho: 'nao_e_a_pessoa' }), 20).fica, true);
   assert.equal(destinoEsteira(l(0, { manual: { para: 'ligacao' } }), 20).fica, true, 'posição manual do fundador é respeitada');
 });
 test('IARA: só sai sozinho quem não tem telefone (com telefone a própria Floresta leva à ligação)', () => {
@@ -59,4 +59,11 @@ test('e-mail enviado sem resposta há 15 dias úteis → Remarketing; respondeu,
   assert.equal(paraRemarketing(e, { enviado: true }, 15).para, 'remarketing'); assert.equal(paraRemarketing(e, { enviado: true }, 14), null);
   assert.equal(paraRemarketing(e, { enviado: true, respondeu: true }, 40), null); assert.equal(paraRemarketing(e, { enviado: true, devolvido: true }, 40), null);
   assert.equal(paraRemarketing(e, {}, 40), null); assert.equal(paraRemarketing(e, undefined, 40), null); assert.equal(paraRemarketing(c({ etapa: 'ligacao' }), { enviado: true }, 40), null);
+});
+
+test('v3.748: sem interesse e saiu da empresa vão direto para o e-mail; pessoa errada fica', () => {
+  for (const d of ['sem_interesse', 'saiu_empresa']) for (const e of ['iara', 'ligacao', 'frio_qualificado', 'frio']) { const r = destinoEsteira(c({ etapa: e, iara_desfecho: d, respondeu_whats: true }), 0); assert.equal(r.para, 'abordagem_email', d + '/' + e); assert.match(r.motivo, /IARA registrou/); }
+  assert.equal(destinoEsteira(c({ etapa: 'iara', iara_desfecho: 'sem_interesse', email: '' }), 0).sem_email, true);
+  assert.equal(destinoEsteira(c({ etapa: 'iara', iara_desfecho: 'nao_e_a_pessoa' }), 9).fica, true);
+  assert.equal(destinoEsteira(c({ etapa: 'iara', iara_desfecho: 'sem_interesse', manual: { para: 'iara' } }), 9).fica, true, 'posição manual continua respeitada');
 });
