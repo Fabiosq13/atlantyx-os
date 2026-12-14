@@ -1,6 +1,7 @@
 import { comGuarda } from '../lib/qa-guard.js';
 const _hojeBRf = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }); // v3.231: hoje em Brasília
 import { termoPendencias, previsaoPagamento, dia as _diaT, PRAZO_TERMO_DIAS as _PRAZO_TERMO } from '../lib/termo-regras.js'; // v3.129
+import { mesmoTermo as _mesmoTermo, mesDoPeriodo as _mesDoPeriodo } from '../lib/termo-periodo.js'; // v3.753: termo recorrente — mesmo número em meses diferentes não é duplicado
 import * as RET from '../lib/retencao-fatura.js'; // v3.246: fatura já descontada do imposto retido
 
 // v2.88: compatibilidade com o driver @neondatabase/serverless 0.10.x — nele NÃO existe sql.query();
@@ -215,7 +216,8 @@ async function termoImportar({ arquivo_nome, cabecalho = {}, empresas = [], forc
     const ex = await sql0`SELECT id, numero_termo, projeto, status, periodo_medicao, criado_em FROM termos_faturamento
       WHERE LTRIM(SPLIT_PART(TRIM(COALESCE(numero_termo,'')), '/', 1), '0') = ${alvo}`;
     const normP = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
-    const mesmo = ex.filter(x => !cabecalho.projeto || !x.projeto || normP(x.projeto) === normP(cabecalho.projeto) || normP(x.projeto).includes(normP(cabecalho.projeto)) || normP(cabecalho.projeto).includes(normP(x.projeto)));
+    // v3.753: termo RECORRENTE (sustentação mensal) repete o número todo mês — só é duplicado se o Período de Medição cair no MESMO mês (ou se um dos dois não tiver mês legível)
+    const mesmo = ex.filter(x => (!cabecalho.projeto || !x.projeto || normP(x.projeto) === normP(cabecalho.projeto) || normP(x.projeto).includes(normP(cabecalho.projeto)) || normP(cabecalho.projeto).includes(normP(x.projeto))) && _mesmoTermo(cabecalho.periodo_medicao, x.periodo_medicao));
     if (mesmo.length) {
       const e = new Error(`Já existe o termo nº ${mesmo[0].numero_termo} (${mesmo[0].projeto || 'sem projeto'}, ${mesmo[0].status}, período ${mesmo[0].periodo_medicao || '—'}). Importar de novo cria um DUPLICADO e as notas ficam divididas entre os dois.`);
       e.dica = 'Para atualizar o termo existente, abra-o no Kanban e use Editar. Se for mesmo um termo diferente com o mesmo número, confirme a importação.';
