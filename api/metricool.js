@@ -3,6 +3,7 @@ import { liUsarKv, liStatus, liUrlConectar, liCallback, liCriar, liEstado, liPer
 import { linhasMeta, SCHEMA_META, listaObter, listaGravar } from '../lib/publico-lista.js'; // v3.239
 import { K_VIGENTE as K_PLANO_VIGENTE, escolherTrilha, briefingTrilha, trilhasCampanha } from '../lib/plano-estrategico.js'; // v3.240
 import { RE_CONTEUDO_FORA_ICP } from '../lib/icp.js';
+import * as LE from '../lib/linha-editorial.js'; // v3.755: linha editorial (parte das campanhas segue uma diretriz do fundador)
 import { extrairPost as _extrairPost, cortarFrase as _cortarFrase } from '../lib/post-texto.js'; // v3.752
 import { candidatoRevisao, planoReparo, registrar as _reparoRegistrar, limiteSP as _reparoLimite, idMidia as _idMidia, textoNoFormato as _textoNoFormato } from '../lib/fila-reparo.js'; // v3.739 · v3.745
 import { META_CARGOS, classificarCargo as _clsCargo } from '../lib/icp.js';
@@ -2151,6 +2152,7 @@ REGRAS:
 - Palavra que um diretor entende na primeira leitura. Proibido jargão ou termo inventado ("estoque tamponador", "margem de ruptura", "reshoring", "margem estrutural").
 - Os 3 pontos com ✅ dizem o que a diretoria passa a ENXERGAR ou conseguir DECIDIR — nunca prometem resultado ("faturamento cresce", "elimina", "reduz multas").
 - Fique nos setores e nas dores do tema recebido. Não troque por nicho que o tema não cita (ex.: fusões e aquisições).
+- Se o tema começar com "LINHA EDITORIAL", ela é a diretriz do fundador para este post: siga o assunto, o setor e o leitor indicados, explique o conceito em linguagem simples e use o que ela AUTORIZA afirmar (inclusive resultado dos clientes de forma geral, sem número e sem nome) — nesses pontos ela vale sobre as regras acima.
 ${_ehOferta ? `- Este post é de OFERTA: o ponto 3 mostra o que a pessoa recebe na oferta da campanha (${_ofCamp}), ainda sem link.` : '- Este post é de CONTEÚDO: entregue valor de verdade — uma opinião forte, um erro comum e como evitar, um bastidor de projeto (sem citar cliente).'}
 
 IMAGEM — escreva também, EM INGLÊS, a descrição de UMA cena fotográfica que ilustre ESTE post especificamente.
@@ -2249,7 +2251,8 @@ async function handler(req, res) {
       let icp = null, icpConteudo = null, leads = null, avisoFila = null, reparo = null;
       if (out[0].ocioso) {
         try { avisoFila = await filaAvisarConclusao(); } catch (e) { avisoFila = { erro: e.message }; } // v3.584
-        try { reparo = await filaRepararImagem({}); } catch (e) { reparo = { erro: e.message }; }   // v3.739: post futuro sem imagem é consertado sozinho (1 por minuto livre)
+        try { const la = await linhaAutoAplicar(); if (la && la.convertidos) reparo = { linha: la }; } catch (e) { console.warn('[linha editorial]', e.message); }   // v3.755
+        if (!reparo) try { reparo = await filaRepararImagem({}); } catch (e) { reparo = { erro: e.message }; }   // v3.739: post futuro sem imagem é consertado sozinho (1 por minuto livre)
         // leads que ficaram sem processar (aba fechada antes do 2º passo) — 1 por minuto
         if (!(reparo && !reparo.nada)) try { const { processarLeadsPendentes, reabordarLeadsPendentes } = await import('./lead-capture.js'); leads = await processarLeadsPendentes({ limite: 1 });
           if (!leads?.processados) { const r = await reabordarLeadsPendentes({ limite: 1 }); if (r.processados) leads = { ...leads, reabordados: r.itens }; } } catch (e) { leads = { erro: e.message }; } // v3.396
@@ -2387,7 +2390,8 @@ async function handler(req, res) {
       const rows = await sql`SELECT id, lote, data, hora, tipo, redes, texto, link, imagem_url, metricool_id FROM autocampanha_fila WHERE metricool_id IS NOT NULL AND data >= ${desde} ORDER BY data, hora LIMIT 500`;
       return { itens: rows.map(r => ({ ...r, redes: Array.isArray(r.redes) ? r.redes : (() => { try { return JSON.parse(r.redes || '[]'); } catch (_) { return []; } })() })) }; },
     fila_processar:         () => filaProcessar(payload),
-    fila_reparar_imagem:    () => filaRepararImagem(payload),   // v3.739
+    fila_reparar_imagem:    () => filaRepararImagem(payload),
+    linha_ler:              async () => ({ linha: await linhaLer() }), linha_aplicar: () => linhaAplicarFuturos(payload),   // v3.755   // v3.739
     fila_limpar:            () => filaLimpar(payload),
     fila_agendar_rascunhos: () => filaAgendarRascunhos(payload),
     autocampanha_diagnostico: () => autoCampanhaDiagnostico(),
@@ -2866,14 +2870,16 @@ async function campanhaCompleta({ forcar = false, onPasso = () => {}, ativarAnun
       if (!slots.length) passo(false, 'Não achei horário livre nos próximos 5 dias. ' + String(ultimoResumo).slice(0, 120));
     } catch (e) { passo(false, 'Horários do dia: ' + String(e.message).slice(0, 140)); }
     const C = await import('./campanhas.js').catch(() => null), icp = est.icp || {}; R.itens = [];
+    const LIN = await linhaLer().catch(() => null); if (LIN) passo(true, `Linha editorial ativa: "${LIN.nome}" em ${LIN.pct}% das campanhas`);   // v3.755
     for (let i = 0; i < slots.length; i++) {
-      const sel = pbc?.sels?.[i] || null, vtl = sel ? pbc.pb.verticais.find(v => v.id === sel.vertical_id) : null;
-      const c = { ...(doDia[doDia.length ? i % doDia.length : 0] || { nome: 'Campanha ' + (i + 1), angulo: est.mudancas?.[0] || '', objetivo: 'Gerar leads do ICP' }), ...(sel ? { vertical_id: sel.vertical_id, angulo_id: sel.angulo_id } : {}) }, s = slots[i]; let camp = null;
+      const iLin = Math.floor(Date.parse(slots[i].data + 'T12:00:00Z') / 864e5) * 3 + i, naLinha = !!LIN && LE.usaLinha(iLin, LIN.pct);
+      const sel = naLinha ? null : (pbc?.sels?.[i] || null), vtl = sel ? pbc.pb.verticais.find(v => v.id === sel.vertical_id) : null;
+      const c = { ...(doDia[doDia.length ? i % doDia.length : 0] || { nome: 'Campanha ' + (i + 1), angulo: est.mudancas?.[0] || '', objetivo: 'Gerar leads do ICP' }), ...(sel ? { vertical_id: sel.vertical_id, angulo_id: sel.angulo_id } : {}), ...(naLinha ? { nome: LE.rotuloDaLinha(LIN, iLin), angulo: LIN.nome, objetivo: 'Gerar leads do ICP com a linha editorial "' + LIN.nome + '"' } : {}) }, s = slots[i]; let camp = null;
       try { camp = (await C._salvar({ campanha: { nome: `${s.data.slice(8)}/${s.data.slice(5, 7)} ${s.hora} · ${String(c.nome).slice(0, 55)}`, objetivo: c.objetivo || 'Gerar leads do ICP e convertê-los em reuniões', inicio: s.data, fim: s.data, orcamento: 0, ...(sel ? { vertical_id: sel.vertical_id, angulo_id: sel.angulo_id } : {}),
         plano: { tipo: 'proprio', objetivo: c.objetivo || 'Gerar leads qualificados do ICP', publico: vtl ? `${vtl.nome}: ${vtl.decisores.join(', ')}` : (icp.quem_compra || 'C-levels e donos de empresas médias e grandes'), oferta: 'Mapa de Oportunidades com IA (grátis, sem reunião, por e-mail e WhatsApp)', dor: vtl ? vtl.dores.join('; ') : (icp.dores || []).join('; '), prova: '17 anos de mercado; clientes de energia e financeiro', mensagem: c.angulo || '', racional: [`Criada em ${hojeSP} pelo agente de marketing`, sel ? `Playbook ${pbc.pb.horizonte} v${pbc.pb.versao}: vertical ${sel.vertical_nome} × ângulo ${sel.angulo_nome}${sel.exploracao ? ' (teste)' : ''}` : '', ...(est.aprendizados || [])].filter(Boolean).join('\n') },
         metas: { leads: Number(c.meta_leads) || null, reunioes: null } } }, 'agente-marketing')).campanha; } catch (e) { passo(false, `Não consegui cadastrar a campanha das ${s.hora}: ${String(e.message).slice(0, 100)}`); }
-      try { const PBL = sel ? await import('../lib/playbook.js') : null, tema = [c.angulo, sel ? PBL.briefingSelecao(pbc.pb, sel) : est.mudancas?.[0], 'Evitar: ' + ((vtl?.evitar || icp.evitar || []).join('; ') || 'conteúdo fora do ICP')].filter(Boolean).join(' · ').substring(0, 1400);
-        const f = await filaEnfileirar({ slots: [s], tema, redes: ['linkedin', 'instagram', 'facebook'], apenas_rascunho: false, com_imagem: true, stories: false, avisar: false });
+      try { const PBL = sel ? await import('../lib/playbook.js') : null, tema = [c.angulo, sel ? PBL.briefingSelecao(pbc.pb, sel) : est.mudancas?.[0], 'Evitar: ' + ((vtl?.evitar || icp.evitar || []).join('; ') || 'conteúdo fora do ICP')].filter(Boolean).join(' · ').substring(0, 1400), temaFinal = naLinha ? LE.temaDaLinha(LIN, iLin) : tema;
+        const f = await filaEnfileirar({ slots: [s], tema: temaFinal, redes: ['linkedin', 'instagram', 'facebook'], apenas_rascunho: false, com_imagem: true, stories: false, avisar: false });
         R.itens.push({ hora: s.hora, data: s.data, nome: c.nome, campanha_id: camp?.id || null, lote: f.lote, final: false, notificado: false }); R.campanhas.push({ hora: s.hora, nome: c.nome, angulo: c.angulo, cadastrada: !!camp, vertical: sel?.vertical_nome || null, angulo_pb: sel?.angulo_nome || null });
         if (sel) { const plv = await _planoMc().catch(() => null), tr = plv ? escolherTrilha(plv.plano, s.data + '_' + s.hora) : null; (R.pbReg = R.pbReg || []).push({ data: s.data, hora: s.hora, vertical: sel.vertical_id, angulo: sel.angulo_id, utm: `${tr ? 'alv-' + tr.id + '_' : ''}${s.data}_${s.hora.replace(':', '')}`, nome: c.nome, exploracao: sel.exploracao }); }
         passo(true, `Campanha das ${s.hora} "${c.nome}": ${camp ? 'cadastrada e ' : ''}na fila para publicar (texto, imagem e agendamento no Metricool em segundo plano)`); } catch (e) { passo(false, `Campanha das ${s.hora} "${c.nome}" NÃO foi para a fila: ${String(e.message).slice(0, 120)}`); }
@@ -2928,6 +2934,29 @@ async function apagarFuturos({ dias = 14, aplicar = false } = {}) {
     try { const ids = new Set(ok.map(i => 'peca_auto_ag_' + i)), atual = await _kvMc('atx:kanban:pecas'); if (Array.isArray(atual)) { const novo = atual.filter(p => !ids.has(p.id)); if (novo.length !== atual.length) await _kvMc('atx:kanban:pecas', novo); } } catch (_) {} }
   return { dias: n, ate, total: itens.length, apagados: ok.length, apagados_no_metricool: rows.filter(r => r.metricool_id && ok.includes(r.id)).length, falhas };
 }
+// ── v3.755: LINHA EDITORIAL ────────────────────────────────────────────────────────────────────────────────────────────
+async function linhaLer() { let g = null; try { g = await _kvMc(LE.K_LINHA); } catch (_) {} if (g && g.desligada) return null; const L = LE.normalizarLinha(g && g.briefing ? g : LE.LINHA_PADRAO); return L && L.ativa ? L : null; }
+async function linhaSalvar(x = {}, por = '') { if (x.desligar) { await _kvMc(LE.K_LINHA, { desligada: true, em: new Date().toISOString(), por }); return { desligada: true }; }
+  const L = LE.normalizarLinha({ ...x, por, criada_em: new Date().toISOString().slice(0, 10) }); if (!L) throw new Error('A linha editorial precisa de uma diretriz (o que as campanhas devem dizer)'); await _kvMc(LE.K_LINHA, L); return L; }
+// refaz no formato da linha a parte pedida dos posts FUTUROS ainda não publicados: tira do Metricool, troca o tema e devolve o post à fila (texto, arte e agendamento saem de novo)
+async function linhaAplicarFuturos({ aplicar = true, max = 24 } = {}) {
+  const L = await linhaLer(); if (!L) return { sem_linha: true, convertidos: 0 };
+  const sql = await _filaTabela(), hoje = _hojeSP(), limite = _reparoLimite();
+  const rows = (await sql`SELECT id, data, hora, tipo, tema, status, etapa, metricool_id FROM autocampanha_fila WHERE data >= ${hoje} AND COALESCE(tipo,'post') <> 'story' AND status NOT IN ('falhou', 'processando') ORDER BY data, hora LIMIT 300`).filter(r => `${r.data}T${String(r.hora || '').slice(0, 5)}` > limite);
+  const E = LE.escolherFuturos(rows, L.pct), base = { linha: L.nome, pct: L.pct, futuros: E.total, ja_na_linha: E.ja, alvo: E.alvo };
+  if (!aplicar) return { ...base, simulado: true, a_converter: E.escolhidos.length, exemplos: E.escolhidos.slice(0, 6).map(r => `${String(r.data).slice(8)}/${String(r.data).slice(5, 7)} ${String(r.hora).slice(0, 5)}`) };
+  const TOKEN = process.env.METRICOOL_USER_TOKEN, USERID = process.env.METRICOOL_USER_ID, BLOGID = process.env.METRICOOL_BLOG_ID; const feitos = [], erros = [];
+  for (const [k, r] of E.escolhidos.slice(0, max).entries()) { const quando = `${String(r.data).slice(8)}/${String(r.data).slice(5, 7)} ${String(r.hora).slice(0, 5)}`;
+    try { if (r.metricool_id) { try { if (!TOKEN || !USERID || !BLOGID) throw new Error('credenciais do Metricool ausentes'); await mc(`/v2/scheduler/posts/${r.metricool_id}?userId=${USERID}&blogId=${BLOGID}`, TOKEN, 'DELETE'); } catch (e) { if (!/404|not found/i.test(String(e.message))) throw new Error('não saiu do Metricool: ' + e.message); } }
+      const i = Math.floor(Date.parse(r.data + 'T12:00:00Z') / 864e5) * 3 + k;
+      await sql`UPDATE autocampanha_fila SET tema = ${LE.temaDaLinha(L, i)}, texto = NULL, angulo = NULL, oferta = NULL, imagem_url = NULL, imagem_prompt = NULL, metricool_id = NULL, etapa = 'texto', status = 'pendente', tentativas = 0, erro = NULL, atualizado_em = NOW() WHERE id = ${r.id}`;
+      feitos.push(quando); } catch (e) { erros.push(quando + ': ' + String(e.message).slice(0, 90)); } }
+  if (feitos.length) { try { await kanbanSincronizarFila({ dias: 21 }); } catch (_) {} }
+  return { ...base, convertidos: feitos.length, quais: feitos, erros, restam: Math.max(0, E.escolhidos.length - feitos.length - erros.length) };
+}
+// aplica UMA vez cada linha nova aos posts futuros, sem ninguém pedir de novo (roda na folga da fila)
+async function linhaAutoAplicar() { const L = await linhaLer(); if (!L) return null; const K = 'mkt:linha_aplicada', a = await _kvMc(K).catch(() => null); if (a && a.id === L.id && a.pct === L.pct && !a.restam) return null;
+  const r = await linhaAplicarFuturos({}); await _kvMc(K, { id: L.id, pct: L.pct, em: new Date().toISOString(), convertidos: r.convertidos || 0, restam: r.restam || 0 }).catch(() => {}); return r; }
 // v3.739: CONSERTO AUTOMÁTICO de post futuro do agente que ficou sem imagem. Um por chamada (cron da fila, quando ocioso).
 // Gera a arte no modelo "oferta"; se o post já estava no Metricool sem imagem, tira de lá e reagenda com a imagem (o Instagram, que tinha sido pulado, volta).
 async function filaRepararImagem({ forcar = false } = {}) {
@@ -3004,4 +3033,4 @@ function _relatorioCiclo(R, est) {
     `### O que foi feito hoje\n${R.passos.map(p => (p.ok ? '✓ ' : '✗ ') + p.t).join('\n')}`, `### Verba de mídia paga\nTeto R$ ${R.verba.teto}/mês · comprometido R$ ${R.verba.comprometido} · disponível R$ ${R.verba.disponivel} · hoje até R$ ${R.verba.dia}`, `### Riscos\n${L(est.riscos)}`].join('\n\n');
 }
 
-export { autoCampanhaSegunda, campanhaCompleta, verificarPublicacoes, _problemasFuturos, _estadoPost, apagarFuturos }; // v3.593: o agente de marketing do ATLAS roda o ciclo diário completo
+export { autoCampanhaSegunda, campanhaCompleta, verificarPublicacoes, _problemasFuturos, _estadoPost, apagarFuturos, linhaLer, linhaSalvar, linhaAplicarFuturos }; // v3.593: o agente de marketing do ATLAS roda o ciclo diário completo
