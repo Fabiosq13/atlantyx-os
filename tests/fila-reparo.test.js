@@ -58,3 +58,8 @@ test('v3.745: texto ganha a linha do Instagram só quando falta e o post vai par
   assert.equal(textoNoFormato('Post.\n', '{linkedin,instagram}'), 'Post.\n' + LINHA_IG); assert.equal(textoNoFormato('Post', 'linkedin'), 'Post');
   assert.equal(textoNoFormato('Post\n' + LINHA_IG, 'instagram'), 'Post\n' + LINHA_IG);
 });
+test('v3.752: post programado com campos internos no texto é refeito e o texto sai limpo', () => {
+  const M = { nova: { origem: 'arte-organica', criado_em: '2026-12-10T12:00:00Z' } }, sujo = 'Texto do post que termina aqui?",\n"angulo":"x",\n"oferta":"y",\n"imagem":"Aerial view."\n\n👉 Receba grátis: exemplo.app/q';
+  assert.equal(elegivelFormato(r({ imagem_url: 'https://x/m/nova.jpg', texto: sujo }), L, M), true); assert.equal(elegivelFormato(r({ imagem_url: 'https://x/m/nova.jpg', texto: 'Texto limpo' }), L, M), false);
+  assert.equal(textoNoFormato(sujo, 'linkedin'), 'Texto do post que termina aqui?\n\n👉 Receba grátis: exemplo.app/q');
+});

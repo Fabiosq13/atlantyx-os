@@ -3,6 +3,7 @@ import { liUsarKv, liStatus, liUrlConectar, liCallback, liCriar, liEstado, liPer
 import { linhasMeta, SCHEMA_META, listaObter, listaGravar } from '../lib/publico-lista.js'; // v3.239
 import { K_VIGENTE as K_PLANO_VIGENTE, escolherTrilha, briefingTrilha, trilhasCampanha } from '../lib/plano-estrategico.js'; // v3.240
 import { RE_CONTEUDO_FORA_ICP } from '../lib/icp.js';
+import { extrairPost as _extrairPost, cortarFrase as _cortarFrase } from '../lib/post-texto.js'; // v3.752
 import { candidatoRevisao, planoReparo, registrar as _reparoRegistrar, limiteSP as _reparoLimite, idMidia as _idMidia, textoNoFormato as _textoNoFormato } from '../lib/fila-reparo.js'; // v3.739 · v3.745
 import { META_CARGOS, classificarCargo as _clsCargo } from '../lib/icp.js';
 import { ICP_TEXTO, ICP_VERSAO, META_IDADE_MIN, META_IDADE_MAX, META_INTERESSES, META_COMPORT, META_SETOR, META_EXCLUIR } from '../lib/icp.js';
@@ -714,7 +715,7 @@ Devolva JSON: {"layout":"…", …campos do layout…, "tag":"tema em 2 a 3 pala
   if (!Array.isArray(d.itens) || d.itens.length < 3 || d.itens.some(x => String(x).replace(/\*/g, '').length > 22)) d.itens = ['Vendas', 'Financeiro', 'Operações', 'Atendimento'];
   if (!d.cta || String(d.cta).length > 40) d.cta = 'Receber meu Mapa de Oportunidades';
   if (!d.oferta_titulo) d.oferta_titulo = OF.titulo ? '**' + OF.titulo + '**' : '**Mapa de Oportunidades com IA**, grátis';
-  d.oferta_sub = _canalOferta(d.oferta_sub || OF.sub || 'por e-mail e WhatsApp em 1 dia útil').substring(0, 60);
+  d.oferta_sub = _canalOferta(d.oferta_sub || OF.sub || 'por e-mail e WhatsApp em 1 dia útil'); if (d.oferta_sub.length > 58) d.oferta_sub = 'Por e-mail e WhatsApp em 1 dia útil';   // v3.752: se não cabe inteira, vai a frase padrão (antes era cortada no meio)
   const url_qr = lpUrl({ rede, campanha, curto: true });
   const ctl = new AbortController(), tmA = setTimeout(() => ctl.abort(), 22000); let r;
   try { r = await fetch(base + '/api/media', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'arte_organica', payload: { dados: d, url_qr, variacao: variacao == null ? Math.floor(Math.random() * 1000) : variacao, origem: 'arte-organica' } }) }); }
@@ -2145,6 +2146,11 @@ REGRAS:
   4) UMA pergunta específica que um diretor responde com a experiência dele (ex.: "Na sua empresa, o fechamento sai antes ou depois do dia 10?") — nunca "o que você acha?".
 - Frases diretas, verbo no presente. Proibido frase vazia ou de efeito ("quem sabe está à frente", "o futuro é agora", "não fique para trás").
 - NÃO escreva chamada para ação, link, "comente X", "link na bio" nem "link no comentário": o sistema acrescenta a chamada final sozinho.
+- CREDIBILIDADE (v3.752): não afirme o que concorrentes "já fazem", "já implantaram" ou "já ganham" — você não sabe; se quiser o contraste, fale da rotina atual contra a rotina possível. Em setor regulado e sem concorrência direta (distribuidora de energia, saneamento, concessão), nunca diga "concorrentes": diga "outras distribuidoras" ou não compare.
+- Não descreva regra, processo regulatório ou mecanismo do setor que você não tenha certeza (ex.: tarifa de distribuidora é definida em revisão do regulador, não "negociada"). Na dúvida, fique na dor de gestão: número que chega tarde, retrabalho, decisão no escuro.
+- Palavra que um diretor entende na primeira leitura. Proibido jargão ou termo inventado ("estoque tamponador", "margem de ruptura", "reshoring", "margem estrutural").
+- Os 3 pontos com ✅ dizem o que a diretoria passa a ENXERGAR ou conseguir DECIDIR — nunca prometem resultado ("faturamento cresce", "elimina", "reduz multas").
+- Fique nos setores e nas dores do tema recebido. Não troque por nicho que o tema não cita (ex.: fusões e aquisições).
 ${_ehOferta ? `- Este post é de OFERTA: o ponto 3 mostra o que a pessoa recebe na oferta da campanha (${_ofCamp}), ainda sem link.` : '- Este post é de CONTEÚDO: entregue valor de verdade — uma opinião forte, um erro comum e como evitar, um bastidor de projeto (sem citar cliente).'}
 
 IMAGEM — escreva também, EM INGLÊS, a descrição de UMA cena fotográfica que ilustre ESTE post especificamente.
@@ -2160,14 +2166,8 @@ ${slot.hora < '11:00' ? 'Horário da manhã: pode ser um post mais analítico, p
   : 'Fim de tarde: bom para reflexão ou balanço, quando o executivo está fechando o dia.'}
 Evite repetir o mesmo ângulo de outros posts da semana.${trilha ? '\n' + briefingTrilha(trilha) + ' Este post serve a ESTA trilha (a oferta do final é a dela), dentro do tema geral.' : ''}`;
       const txt = await _claudeAuto(system, user, 700);
-      let j;
-      try { j = JSON.parse(String(txt).replace(/```json|```/g, '').trim()); }
-      catch (_) {
-        // v2.67: resposta fora do formato — aproveita o texto como post em vez de perder o slot
-        const limpo = String(txt).replace(/^\{?\s*"?texto"?\s*:?\s*"?/i, '').replace(/[{}"]+$/g, '').trim();
-        if (limpo.length < 40 || /preciso de|não tenho|informa[çc]/i.test(limpo.substring(0, 60))) throw new Error('modelo não escreveu o post (resposta: ' + limpo.substring(0, 60) + '…)');
-        j = { texto: limpo, angulo: 'sem ângulo declarado', oferta: 'conversa de 30 min' };
-      }
+      // v3.752: leitura segura — resposta fora do formato não vaza mais os campos internos ("angulo", "oferta", "imagem") para dentro do post
+      const j = _extrairPost(txt);
       // v2.15: link de captura com UTM — é o que transforma o post em fonte rastreável de lead
       const base = (process.env.MEDIA_PUBLIC_BASE || 'https://atlantyx-os.vercel.app').replace(/\/$/, '');
       const utm = new URLSearchParams({ utm_source: 'linkedin', utm_medium: 'autocampanha',
@@ -2947,8 +2947,8 @@ async function filaRepararImagem({ forcar = false } = {}) {
     try { if (!TOKEN || !USERID || !BLOGID) throw new Error('credenciais do Metricool ausentes'); await mc(`/v2/scheduler/posts/${it.metricool_id}?userId=${USERID}&blogId=${BLOGID}`, TOKEN, 'DELETE'); }
     catch (e) { if (!/404|not found/i.test(String(e.message))) { await gravar('não consegui tirar o post do Metricool para refazer: ' + e.message); return { id: it.id, data: it.data, hora: it.hora, erro: e.message, etapa: 'remover do Metricool' }; } }
     await sql`UPDATE autocampanha_fila SET imagem_url = ${ar.url}, texto = ${textoNovo}, metricool_id = NULL, etapa = 'agendar', status = 'pendente', tentativas = 0, erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`; }
-  else if (plano === 'agendar') await sql`UPDATE autocampanha_fila SET imagem_url = ${ar.url}, etapa = 'agendar', status = 'pendente', tentativas = 0, erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`;
-  else await sql`UPDATE autocampanha_fila SET imagem_url = ${ar.url}, erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`;
+  else if (plano === 'agendar') await sql`UPDATE autocampanha_fila SET imagem_url = ${ar.url}, texto = ${textoNovo}, etapa = 'agendar', status = 'pendente', tentativas = 0, erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`;
+  else await sql`UPDATE autocampanha_fila SET imagem_url = ${ar.url}, texto = ${textoNovo}, erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`;
   await gravar(null); try { await kanbanSincronizarFila({ dias: 21 }); } catch (_) {}
   return { id: it.id, data: it.data, hora: String(it.hora || '').slice(0, 5), consertado: true, motivo, plano, imagem: ar.url };
 }
