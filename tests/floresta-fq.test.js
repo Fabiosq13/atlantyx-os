@@ -42,6 +42,7 @@ test('cadência: exclusão, pausa, janela, 1 toque/dia, máximo por nível, toqu
 // ── ambiente falso para a Floresta
 function montar({ contatos, cfgInicial }) {
   const kvm = {}; if (cfgInicial) kvm['vendas:floresta:cfg'] = cfgInicial; const patches = [];
+  kvm['vendas:floresta:fq'] = { entradas: Object.fromEntries(contatos.map(c => ['c:' + c.id, '2026-11-01T00:00:00Z'])) };   // v3.747: a liberação só pega quem está há 6 h ou mais no Frio qualificado — nos testes, todos já estão
   const sql = async (strs, ...v) => { const q = strs.join('?');
     if (/FROM disparo_optout/i.test(q)) return [];
     if (/SELECT value/i.test(q)) return kvm[v[0]] !== undefined ? [{ value: kvm[v[0]] }] : [];

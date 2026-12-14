@@ -9,8 +9,9 @@ test('contato frio parado vai para o e-mail; recém-chegado e fora do perfil fic
   const s = destinoEsteira(c({ email: '' }), 20); assert.equal(s.fica, true); assert.equal(s.sem_email, true);
 });
 test('frio qualificado: com pendência sai em 2 dias úteis; sem pendência espera a liberação do WhatsApp', () => {
-  const p = c({ etapa: 'frio_qualificado', nivel: 2, pendencias_fq: ['falta gancho público com link verificável'] });
-  assert.match(destinoEsteira(p, 2).motivo, /falta gancho/); assert.equal(destinoEsteira(p, 1), null);
+  const p = c({ etapa: 'frio_qualificado', pendencias_fq: ['sem nível (fora do perfil ou ainda não calculado)'] });
+  assert.match(destinoEsteira(p, 2).motivo, /sem nível/); assert.equal(destinoEsteira(p, 1), null);
+  assert.equal(destinoEsteira(c({ etapa: 'frio_qualificado', nivel: 2, pendencias_fq: ['falta gancho público com link verificável'] }), 3), null, 'v3.747: pendência de briefing não desvia para o e-mail — vai para o WhatsApp');
   const ok = c({ etapa: 'frio_qualificado', nivel: 2, pendencias_fq: [] }); assert.equal(destinoEsteira(ok, 5), null); assert.equal(destinoEsteira(ok, ESTEIRA.fq_fila_dias).para, 'abordagem_email');
 });
 test('abordagem telefônica: prazo estourado ou ligações esgotadas → e-mail', () => {
@@ -20,7 +21,7 @@ test('abordagem telefônica: prazo estourado ou ligações esgotadas → e-mail'
   assert.equal(destinoEsteira(l(0, { manual: { para: 'ligacao' } }), 20).fica, true, 'posição manual do fundador é respeitada');
 });
 test('IARA: só sai sozinho quem não tem telefone (com telefone a própria Floresta leva à ligação)', () => {
-  assert.equal(destinoEsteira(c({ etapa: 'iara' }), 9), null); assert.equal(destinoEsteira(c({ etapa: 'iara', telefone: '' }), 1).para, 'abordagem_email');
+  assert.equal(destinoEsteira(c({ etapa: 'iara' }), 9), null); assert.equal(destinoEsteira(c({ etapa: 'iara', telefone: '' }), 0).para, 'abordagem_email');
 });
 test('etapas depois do e-mail não são tocadas; retirado da fila fica', () => {
   for (const e of ['abordagem_email', 'abordado', 'engajado', 'qualificado', 'reuniao', 'cliente', 'perdido']) assert.equal(destinoEsteira(c({ etapa: e }), 99), null);
@@ -30,4 +31,32 @@ test('plano: soma por etapa e separa quem não tem e-mail', () => {
   const cards = [c({ id: 'a' }), c({ id: 'b', etapa: 'ligacao', ligacao: { tentativas: 0, max: 4, sla: 7 } }), c({ id: 'd', email: '' }), c({ id: 'e', etapa: 'engajado' }), c({ id: 'x' })];
   const P = planoEsteira(cards, () => 20, { x: { motivo: 'retirado' } });
   assert.deepEqual(P.mover.map(m => m.c.id), ['a', 'b']); assert.deepEqual(P.por_etapa, { frio: 1, ligacao: 1 }); assert.deepEqual(P.sem_email.map(s => s.card_id), ['d']);
+});
+
+// v3.747 e v3.747 — prazos pedidos pelo fundador em 14/12
+import { frioParaQualificar, prontoParaWhats, pendenciasDuras } from '../lib/floresta-esteira.js';
+test('sem telefone vai direto para o e-mail, em qualquer etapa antes dele, sem esperar prazo', () => {
+  for (const e of ['frio', 'frio_qualificado', 'iara', 'ligacao']) assert.equal(destinoEsteira(c({ etapa: e, telefone: '' }), 0).para, 'abordagem_email', e);
+  assert.equal(destinoEsteira(c({ telefone: '', email: '' }), 0).sem_email, true); assert.equal(destinoEsteira(c({ telefone: '1234' }), 0).para, 'abordagem_email', 'telefone inválido conta como sem telefone');
+});
+test('Contato frio com telefone sobe para o Frio qualificado em 12 horas', () => {
+  const agora = Date.parse('2026-12-14T15:00:00Z'), ha = h => new Date(agora - h * 3600000).toISOString();
+  assert.equal(frioParaQualificar(c({ desde: ha(12) }), agora), true); assert.equal(frioParaQualificar(c({ desde: ha(11.5) }), agora), false);
+  assert.equal(frioParaQualificar(c({ desde: ha(40), telefone: '' }), agora), false, 'sem telefone não passa pelo Frio qualificado');
+  assert.equal(frioParaQualificar(c({ desde: ha(40), nivel: 0 }), agora), false); assert.equal(frioParaQualificar(c({ desde: ha(40), tipo: 'negocio' }), agora), false);
+  assert.equal(frioParaQualificar(c({ desde: ha(40) }), agora, { excluido: true }), false); assert.equal(frioParaQualificar(c({ desde: ha(40), etapa: 'abordado' }), agora), false);
+});
+test('Frio qualificado vai para o WhatsApp em 6 horas; pendência de briefing não segura, sem nível segura', () => {
+  const agora = Date.parse('2026-12-14T15:00:00Z'), ha = h => new Date(agora - h * 3600000).toISOString(), q = (o = {}) => c({ etapa: 'frio_qualificado', nivel: 2, pendencias_fq: [], ...o });
+  assert.equal(prontoParaWhats(q({ desde: ha(6) }), agora), true); assert.equal(prontoParaWhats(q({ desde: ha(5) }), agora), false);
+  assert.equal(prontoParaWhats(q({ desde: ha(9), pendencias_fq: ['falta gancho público com link verificável'] }), agora), true); assert.equal(prontoParaWhats(q({ desde: ha(9), pendencias_fq: ['falta a linha de setor do briefing'] }), agora), true);
+  assert.equal(prontoParaWhats(q({ desde: ha(9), pendencias_fq: ['sem nível (fora do perfil ou ainda não calculado)'] }), agora), false);
+  assert.deepEqual(pendenciasDuras(q({ pendencias_fq: ['falta gancho público', 'sem telefone válido'] })), ['sem telefone válido']);
+});
+import { paraRemarketing } from '../lib/floresta-esteira.js';
+test('e-mail enviado sem resposta há 15 dias úteis → Remarketing; respondeu, devolvido ou não enviado ficam', () => {
+  const e = c({ etapa: 'abordagem_email' });
+  assert.equal(paraRemarketing(e, { enviado: true }, 15).para, 'remarketing'); assert.equal(paraRemarketing(e, { enviado: true }, 14), null);
+  assert.equal(paraRemarketing(e, { enviado: true, respondeu: true }, 40), null); assert.equal(paraRemarketing(e, { enviado: true, devolvido: true }, 40), null);
+  assert.equal(paraRemarketing(e, {}, 40), null); assert.equal(paraRemarketing(e, undefined, 40), null); assert.equal(paraRemarketing(c({ etapa: 'ligacao' }), { enviado: true }, 40), null);
 });

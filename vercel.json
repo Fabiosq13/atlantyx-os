@@ -333,6 +333,10 @@
       "schedule": "30 11,14,18 * * 1-5"
     },
     {
+      "path": "/api/vendas?cron=floresta_esteira",
+      "schedule": "20 11-23 * * 1-5"
+    },
+    {
       "path": "/api/vendas?cron=email_respostas",
       "schedule": "5,35 11-23 * * 1-5"
     },
