@@ -34,3 +34,27 @@ test('arte não quebra com caractere de controle no texto', () => {
   const a = arteOrganicaSvg({ layout: 'oferta', titulo: 'Onde a \u0000**IA\u0008 gera** resultado?', apoio: 'x\u001F', itens: ['A\u0001', 'B', 'C'], cta: 'Receber', tag: 'IA' }, { variacao: 1 });
   assert.ok(!/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(a.svg));
 });
+
+// v3.745 — revisão de formato dos posts já programados
+import { formatoAntigo, elegivelFormato, candidatoRevisao, textoNoFormato, idMidia, LINHA_IG } from '../lib/fila-reparo.js';
+test('v3.745: formato antigo = foto do gerador, imagem de fora ou arte anterior ao modelo de oferta', () => {
+  const M = { nova: { origem: 'arte-organica', criado_em: '2026-12-10T12:00:00Z' }, velha: { origem: 'arte-organica', criado_em: new Date('2026-12-05T12:00:00Z') }, foto: { origem: 'autocampanha', criado_em: '2026-12-10T12:00:00Z' } };
+  assert.equal(idMidia('https://x.app/m/abc123.jpg'), 'abc123');
+  assert.equal(formatoAntigo(r({ imagem_url: 'https://x/m/nova.jpg' }), M), false); assert.equal(formatoAntigo(r({ imagem_url: 'https://x/m/velha.jpg' }), M), true);
+  assert.equal(formatoAntigo(r({ imagem_url: 'https://x/m/foto.jpg' }), M), true); assert.equal(formatoAntigo(r({ imagem_url: 'https://ideogram.ai/img/1.png' }), M), true);
+  assert.equal(formatoAntigo(r({ imagem_url: 'https://x/m/sumiu.jpg' }), M), false, 'sem informação da mídia: não mexe'); assert.equal(formatoAntigo(r(), M), false);
+  assert.equal(elegivelFormato(r({ imagem_url: 'https://x/m/foto.jpg' }), L, M), true); assert.equal(elegivelFormato(r({ imagem_url: 'https://x/m/foto.jpg', tipo: 'story' }), L, M), false);
+  assert.equal(elegivelFormato(r({ imagem_url: 'https://x/m/foto.jpg', metricool_id: null, status: 'pendente' }), L, M), false, 'ainda em produção');
+  assert.equal(elegivelFormato(r({ imagem_url: 'https://x/m/foto.jpg', data: '2026-12-09', hora: '20:00' }), L, M), false, 'em cima da hora não mexe');
+});
+test('v3.745: sem imagem vem antes; depois o programado no formato antigo, com tentativas próprias', () => {
+  const M = { foto: { origem: 'autocampanha', criado_em: '2026-12-10T12:00:00Z' } }, agora = Date.parse('2026-12-09T22:00:00Z');
+  const rows = [r({ id: 'f1', imagem_url: 'https://x/m/foto.jpg', data: '2026-12-13' }), r({ id: 's1', data: '2026-12-16' })];
+  assert.deepEqual((({ it, motivo, chave }) => [it.id, motivo, chave])(candidatoRevisao(rows, { limite: L, midias: M, agoraMs: agora })), ['s1', 'sem_imagem', 's1']);
+  assert.deepEqual((({ it, motivo, chave }) => [it.id, motivo, chave])(candidatoRevisao([rows[0]], { limite: L, midias: M, agoraMs: agora })), ['f1', 'formato', 'f:f1']);
+  assert.equal(candidatoRevisao([rows[0]], { limite: L, midias: M, agoraMs: agora, tent: { 'f:f1': { n: 3, em: '2026-12-01T00:00:00Z' } } }), null);
+});
+test('v3.745: texto ganha a linha do Instagram só quando falta e o post vai para o Instagram', () => {
+  assert.equal(textoNoFormato('Post.\n', '{linkedin,instagram}'), 'Post.\n' + LINHA_IG); assert.equal(textoNoFormato('Post', 'linkedin'), 'Post');
+  assert.equal(textoNoFormato('Post\n' + LINHA_IG, 'instagram'), 'Post\n' + LINHA_IG);
+});

@@ -3,7 +3,7 @@ import { liUsarKv, liStatus, liUrlConectar, liCallback, liCriar, liEstado, liPer
 import { linhasMeta, SCHEMA_META, listaObter, listaGravar } from '../lib/publico-lista.js'; // v3.239
 import { K_VIGENTE as K_PLANO_VIGENTE, escolherTrilha, briefingTrilha, trilhasCampanha } from '../lib/plano-estrategico.js'; // v3.240
 import { RE_CONTEUDO_FORA_ICP } from '../lib/icp.js';
-import { candidatoReparo, planoReparo, registrar as _reparoRegistrar, limiteSP as _reparoLimite } from '../lib/fila-reparo.js'; // v3.739
+import { candidatoRevisao, planoReparo, registrar as _reparoRegistrar, limiteSP as _reparoLimite, idMidia as _idMidia, textoNoFormato as _textoNoFormato } from '../lib/fila-reparo.js'; // v3.739 · v3.745
 import { META_CARGOS, classificarCargo as _clsCargo } from '../lib/icp.js';
 import { ICP_TEXTO, ICP_VERSAO, META_IDADE_MIN, META_IDADE_MAX, META_INTERESSES, META_COMPORT, META_SETOR, META_EXCLUIR } from '../lib/icp.js';
 // api/metricool.js
@@ -1737,7 +1737,7 @@ async function filaProcessar({ lote } = {}) {
         await sql`UPDATE autocampanha_fila SET imagem_url = ${ar.url}, etapa = ${prox}, status = ${prox === 'fim' ? 'pronto' : 'pendente'}, erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`;
         return { id: it.id, etapa: 'imagem', ok: true, proxima: prox, arte: 'padrao' };
       } catch (e) { console.warn('[autocampanha] arte no padrão falhou, usando foto:', e.message); it._arteErro = String(e.message || e).slice(0, 110); }   // v3.713: o motivo da arte entra no aviso do card
-      if (Date.now() - T0f > 30000) throw new Error('sem tempo para o gerador de foto nesta rodada');   // v3.742: não deixa a função estourar os 60 s (a etapa volta e tenta de novo)
+      throw new Error('arte no formato padrão não montada: ' + (it._arteErro || 'motivo desconhecido'));   // v3.745: acabou a foto do gerador como reserva (era ela que deixava post no formato antigo). Falhou → tenta de novo; na 3ª segue sem imagem e o conserto automático refaz a arte.
       const cena = it.imagem_prompt || `Professional corporate photograph illustrating: ${String(it.texto || '').replace(/\s+/g, ' ').substring(0, 220)}. Setting: energy utility control room or modern data center with dashboards.`;
       const prompt = `${cena} Photorealistic corporate photography, B2B technology consulting, natural light, shallow depth of field, navy blue and gold color accents.`;
       const r = await fetch(base + '/api/image-gen', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -2932,21 +2932,25 @@ async function apagarFuturos({ dias = 14, aplicar = false } = {}) {
 // Gera a arte no modelo "oferta"; se o post já estava no Metricool sem imagem, tira de lá e reagenda com a imagem (o Instagram, que tinha sido pulado, volta).
 async function filaRepararImagem({ forcar = false } = {}) {
   const sql = await _filaTabela(), hoje = _hojeSP();
-  const rows = await sql`SELECT id, data, hora, tipo, redes::text AS redes, status, etapa, metricool_id, imagem_url, texto, com_imagem, apenas_rascunho, erro FROM autocampanha_fila WHERE data >= ${hoje} AND imagem_url IS NULL AND texto IS NOT NULL ORDER BY data, hora LIMIT 120`;
-  const K = 'mc:fila_reparo', tent = forcar ? {} : ((await _kvMc(K).catch(() => null)) || {}), it = candidatoReparo(rows, { limite: _reparoLimite(), tent });
-  if (!it) return { nada: true, sem_imagem: rows.length };
-  const gravar = async erro => { try { await _kvMc(K, _reparoRegistrar((await _kvMc(K).catch(() => null)) || {}, it.id, erro)); } catch (_) {} };
+  // v3.745: além de quem está sem imagem, revisa os posts já PROGRAMADOS cuja imagem não está no formato atual (foto do gerador ou arte anterior ao modelo "oferta")
+  const rows = await sql`SELECT id, data, hora, tipo, redes::text AS redes, status, etapa, metricool_id, imagem_url, texto, com_imagem, apenas_rascunho, erro FROM autocampanha_fila WHERE data >= ${hoje} AND texto IS NOT NULL ORDER BY data, hora LIMIT 200`;
+  const ids = [...new Set(rows.map(r => _idMidia(r.imagem_url)).filter(Boolean))], midias = {};
+  if (ids.length) { try { for (const m of await sql`SELECT id, origem, criado_em FROM media_arquivos WHERE id = ANY(${ids})`) midias[m.id] = m; } catch (e) { console.warn('[reparo] mídias:', e.message); } }
+  const K = 'mc:fila_reparo', tent = forcar ? {} : ((await _kvMc(K).catch(() => null)) || {}), esc = candidatoRevisao(rows, { limite: _reparoLimite(), tent, midias });
+  if (!esc) return { nada: true, na_fila: rows.length };
+  const it = esc.it, motivo = esc.motivo, textoNovo = _textoNoFormato(it.texto, it.redes);
+  const gravar = async erro => { try { await _kvMc(K, _reparoRegistrar((await _kvMc(K).catch(() => null)) || {}, esc.chave, erro)); } catch (_) {} };
   let ar; try { ar = await arteOrganica({ texto: it.texto, rede: String(it.redes || '').replace(/[\[\]{}"\s]/g, '').split(',')[0] || 'linkedin', campanha: 'auto-' + it.data }); }
   catch (e) { await gravar(e.message); try { await sql`UPDATE autocampanha_fila SET erro = ${('sem imagem — conserto automático falhou: ' + String(e.message)).substring(0, 240)}, atualizado_em = NOW() WHERE id = ${it.id} AND imagem_url IS NULL`; } catch (_) {} return { id: it.id, data: it.data, hora: it.hora, erro: e.message }; }
   const plano = planoReparo(it);
   if (plano === 'reagendar') { const TOKEN = process.env.METRICOOL_USER_TOKEN, USERID = process.env.METRICOOL_USER_ID, BLOGID = process.env.METRICOOL_BLOG_ID;
     try { if (!TOKEN || !USERID || !BLOGID) throw new Error('credenciais do Metricool ausentes'); await mc(`/v2/scheduler/posts/${it.metricool_id}?userId=${USERID}&blogId=${BLOGID}`, TOKEN, 'DELETE'); }
-    catch (e) { if (!/404|not found/i.test(String(e.message))) { await gravar('não consegui tirar o post sem imagem do Metricool: ' + e.message); return { id: it.id, data: it.data, hora: it.hora, erro: e.message, etapa: 'remover do Metricool' }; } }
-    await sql`UPDATE autocampanha_fila SET imagem_url = ${ar.url}, metricool_id = NULL, etapa = 'agendar', status = 'pendente', tentativas = 0, erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`; }
+    catch (e) { if (!/404|not found/i.test(String(e.message))) { await gravar('não consegui tirar o post do Metricool para refazer: ' + e.message); return { id: it.id, data: it.data, hora: it.hora, erro: e.message, etapa: 'remover do Metricool' }; } }
+    await sql`UPDATE autocampanha_fila SET imagem_url = ${ar.url}, texto = ${textoNovo}, metricool_id = NULL, etapa = 'agendar', status = 'pendente', tentativas = 0, erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`; }
   else if (plano === 'agendar') await sql`UPDATE autocampanha_fila SET imagem_url = ${ar.url}, etapa = 'agendar', status = 'pendente', tentativas = 0, erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`;
   else await sql`UPDATE autocampanha_fila SET imagem_url = ${ar.url}, erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`;
   await gravar(null); try { await kanbanSincronizarFila({ dias: 21 }); } catch (_) {}
-  return { id: it.id, data: it.data, hora: String(it.hora || '').slice(0, 5), consertado: true, plano, imagem: ar.url, restam: rows.length - 1 };
+  return { id: it.id, data: it.data, hora: String(it.hora || '').slice(0, 5), consertado: true, motivo, plano, imagem: ar.url };
 }
 async function kanbanSincronizarFila({ dias = 21 } = {}) {
   const sql = await _filaTabela(), desde = _addDias(_hojeSP(), -Math.max(1, Math.min(60, Number(dias) || 21)));
