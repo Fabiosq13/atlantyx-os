@@ -67,3 +67,12 @@ test('v3.748: sem interesse e saiu da empresa vão direto para o e-mail; pessoa 
   assert.equal(destinoEsteira(c({ etapa: 'iara', iara_desfecho: 'nao_e_a_pessoa' }), 9).fica, true);
   assert.equal(destinoEsteira(c({ etapa: 'iara', iara_desfecho: 'sem_interesse', manual: { para: 'iara' } }), 9).fica, true, 'posição manual continua respeitada');
 });
+import { limiteWhatsRampa, cotaDaTentativa } from '../lib/floresta-esteira.js';
+test('v3.751: limite do WhatsApp em rampa — 15 no primeiro dia, +5 por dia útil, teto 40', () => {
+  assert.equal(limiteWhatsRampa('2026-12-14'), 15); assert.equal(limiteWhatsRampa('2026-12-15'), 20); assert.equal(limiteWhatsRampa('2026-12-18'), 35);
+  assert.equal(limiteWhatsRampa('2026-12-20'), 35, 'fim de semana não conta'); assert.equal(limiteWhatsRampa('2026-12-21'), 40); assert.equal(limiteWhatsRampa('2027-03-01'), 40); assert.equal(limiteWhatsRampa('2026-12-01'), 15);
+});
+test('v3.751: cada uma das 3 liberações solta só a sua parte do limite', () => {
+  assert.equal(cotaDaTentativa(40, 1, 3, 0), 14); assert.equal(cotaDaTentativa(40, 2, 3, 14), 13); assert.equal(cotaDaTentativa(40, 3, 3, 27), 13);
+  assert.equal(cotaDaTentativa(40, 2, 3, 0), 27, 'se a 1ª não liberou ninguém, a 2ª recupera'); assert.equal(cotaDaTentativa(5, 1, 3, 0), 5, 'limite pequeno sai de uma vez'); assert.equal(cotaDaTentativa(40, 3, 3, 40), 0);
+});

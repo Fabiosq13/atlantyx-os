@@ -510,7 +510,7 @@
       <div style="overflow:auto;padding:0 16px;">
       <details open><summary>🚀 Esteira automática <small>quem entra na fila e quantos saem por dia</small></summary><div class="flc-c">
         ${chave('flFqAt', CF.fq_ativo, 'Entrada automática no Frio qualificado', 'Ligado: todo frio com nível e briefing entra sozinho na fila e segue para a IARA WhatsApp, depois ligação por voz; quem só tem e-mail vai para a Abordagem por e-mail. Desligado: só entra quem você arrastar.')}
-        ${lin('WhatsApp da IARA por dia', num('flFqLim', CF.liberacao_limite_dia?.whatsapp ?? 60, 0, 100), 'Liberados em 3 tentativas: 8h30, 11h30 e 15h30, até completar o número. Máximo 100; 0 não libera.')}
+        ${lin('WhatsApp da IARA por dia', num('flFqLim', CF.liberacao_limite_dia?.whatsapp ?? 40, 0, 100), (CF.limite_whats_rampa ? 'Hoje em RAMPA automática: começa em 15 e sobe 5 por dia útil até 40, para o número não ser marcado como spam. Se você salvar outro valor, passa a valer o seu. ' : '') + 'Liberados em 3 partes: 8h30, 11h30 e 15h30. Máximo 100; 0 não libera.')}
         ${lin('Ligações automáticas da IARA de voz por dia', num('flVozAuto', CF.voz_auto_dia ?? 3, 0, 10), 'Liga para os mais quentes às 10h30 e às 15h. Máximo 10; 0 desliga.')}
         <div class="flc-l" style="flex-wrap:wrap;gap:6px;"><button class="btn" style="font-size:10.5px;" onclick="FLORESTA.liberar(true)">Simular liberação</button><button class="btn btn-p" style="font-size:10.5px;" onclick="FLORESTA.liberar(false)">Liberar agora</button><button class="btn" style="font-size:10.5px;" onclick="FLORESTA.devolverSemContato()" title="Devolve ao Contato frio quem está na fila sem telefone e sem e-mail">↩ Sem e-mail e sem celular → Contato frio</button></div>
       </div></details>
