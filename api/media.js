@@ -197,10 +197,14 @@ async function handler(req, res) {
       let qr = null; if (/^https:\/\//.test(String(url_qr))) { const QR = (await import('qrcode')).default; const q = QR.create(String(url_qr), { errorCorrectionLevel: 'M' }), n = q.modules.size; qr = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => !!q.modules.get(i, j))); }
       const a = arteOrganicaSvg({ ...dados, qr }, { paleta, variacao });
       const camadas = []; try { const lg = await sharp(fsm.readFileSync(path.join(dirFontes, 'logo-atlantyx-branco.png'))).resize({ height: a.logo.h }).toBuffer(); camadas.push({ input: lg, left: a.logo.x, top: a.logo.y }); } catch (_) {}
+      // v3.760: arte 'tela' — encaixa a tela de demonstração do Atlantyx OS (lista fechada de arquivos, dados fictícios) dentro da moldura
+      let telaOk = false; if (a.tela) { try { const { TELAS_OS } = await import('../lib/arte-organica.js'); const nome = TELAS_OS.includes(dados.tela_arquivo) ? dados.tela_arquivo : TELAS_OS[Math.abs(parseInt(variacao) || 0) % TELAS_OS.length];
+        const tl = await sharp(fsm.readFileSync(path.join(dirFontes, 'telas', nome + '.jpg'))).resize({ width: a.tela.w, height: a.tela.h, fit: 'cover', position: 'left top' }).toBuffer(); camadas.push({ input: tl, left: a.tela.x, top: a.tela.y }); telaOk = true; } catch (e) { console.warn('[arte tela]', e.message); } }
+      if (a.tela && !telaOk) throw new Error('a tela de demonstração do Atlantyx OS não pôde ser lida');
       const out = await sharp(Buffer.from(a.svg)).composite(camadas).jpeg({ quality: 92, mozjpeg: true }).toBuffer();
       const sql = await getSql(); const id = novoId();
       await sql`INSERT INTO media_arquivos (id, conteudo, content_type, tamanho, origem) VALUES (${id}, ${out.toString('base64')}, 'image/jpeg', ${out.length}, ${String(origem).substring(0, 40)})`;
-      return { id, url: `${baseUrl(req)}/m/${id}.jpg`, tamanho: out.length, layout: a.layout };
+      return { id, url: `${baseUrl(req)}/m/${id}.jpg`, tamanho: out.length, layout: a.layout, tela: telaOk };
     },
     // v3.494: PEÇA DE SÉRIE (Stories/Reel 9:16, Carrossel 1:1) no estilo novo, com o texto já gravado e QR na última
     arte_peca:      async () => {

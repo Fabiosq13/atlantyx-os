@@ -691,14 +691,14 @@ function lpUrl({ titulo = '', sub = '', rede = 'qr', campanha = '', curto = fals
   q.set('utm_source', String(rede || 'qr').toLowerCase()); q.set('utm_medium', 'qrcode'); q.set('utm_campaign', String(campanha || ('org-' + new Date().toISOString().slice(0, 10))).substring(0, 40));
   return base + '/captura.html?' + q.toString();
 }
-async function arteOrganica({ texto = '', titulo = '', oferta = '', rede = 'linkedin', campanha = '', variacao = null } = {}) {
+async function arteOrganica({ texto = '', titulo = '', oferta = '', rede = 'linkedin', campanha = '', variacao = null, tema = '' } = {}) {
   const base = (process.env.MEDIA_PUBLIC_BASE || 'https://atlantyx-os.vercel.app').replace(/\/$/, '');
   const OF = await ofertaAtual(); const ofTxt = String(oferta || OF.texto || OFERTA_LP);
   const ult = ((await _kvMc(_KV_ARTE_ULT).catch(() => null)) || []).slice(0, 3);
-  let d = null;
+  let d = null; const LT = tema ? await linhasLer().then(Ls => { const l = LE.linhaDoTema(tema, Ls); return l && l.arte === 'tela' ? l : null; }).catch(() => null) : null;
   try { const sys = 'Você é diretor de arte B2B da Atlantyx (dados, indicadores e IA para empresas médias e grandes; público: donos e C-levels). Cria a ARTE que acompanha um post de rede social: uma composição clara, com UMA mensagem, que faz o executivo parar no feed. Responde só JSON.';
     const usr = `POST:\n${String(texto).substring(0, 1500)}\nOFERTA DA CAMPANHA (vai na faixa de baixo, com QR code para a página): ${ofTxt}
-Escolha o LAYOUT. O layout é SEMPRE "oferta" (modelo de anúncio que converte, decisão do fundador em 08/12/2026). Os outros layouts abaixo estão listados só como referência e NÃO devem ser escolhidos. Varie a manchete, o convite, as áreas e o texto do botão de um post para o outro:
+${LT ? 'ATENÇÃO: este post é da linha "' + LT.nome + '" e a arte vai mostrar uma TELA do Atlantyx OS. A manchete ("titulo") deve citar o Atlantyx OS pelo nome e um benefício, até 80 car. (ex.: Atlantyx OS: **sua empresa inteira** numa tela, com IA).\n' : ''}Escolha o LAYOUT. O layout é SEMPRE "oferta" (modelo de anúncio que converte, decisão do fundador em 08/12/2026). Os outros layouts abaixo estão listados só como referência e NÃO devem ser escolhidos. Varie a manchete, o convite, as áreas e o texto do botão de um post para o outro:
 - oferta: {"titulo":"manchete apoiada na OFERTA, até 80 car., falando da empresa do leitor (ex.: Onde a **IA gera resultado** na sua empresa?) — sem caso de cliente e sem número","apoio":"convite direto, até 80 car., com **sua empresa** em destaque","itens":["3 ou 4 ÁREAS da empresa ligadas ao post, 1 ou 2 palavras cada (ex.: Vendas, Financeiro, Operações)"],"cta":"texto do botão, até 34 car., verbo na 1ª pessoa (ex.: Receber meu Mapa de Oportunidades)"}
 - pergunta: {"titulo":"pergunta provocadora, até 90 caracteres","apoio":"1 frase, até 110"}
 - lista: {"titulo":"até 70 car. (ex.: 3 sinais de que…)","itens":["3 ou 4 itens, até 45 car. cada"]}
@@ -715,6 +715,8 @@ Devolva JSON: {"layout":"…", …campos do layout…, "tag":"tema em 2 a 3 pala
   if (d.layout !== 'oferta') d = { ...d, layout: 'oferta', titulo: String(d.titulo || d.citacao || 'Onde a **IA gera resultado** na sua empresa?').substring(0, 110), apoio: 'Descubra as oportunidades na **sua empresa** e quais priorizar.', itens: null, cta: null };
   if (!Array.isArray(d.itens) || d.itens.length < 3 || d.itens.some(x => String(x).replace(/\*/g, '').length > 22)) d.itens = ['Vendas', 'Financeiro', 'Operações', 'Atendimento'];
   if (!d.cta || String(d.cta).length > 40) d.cta = 'Receber meu Mapa de Oportunidades';
+  // v3.760: post de linha editorial com arte "tela" (ex.: Atlantyx OS) — a arte mostra uma tela de demonstração do sistema em vez do painel ilustrativo
+  if (LT) { const tit = String(d.titulo || ''); d = { ...d, layout: 'tela', tag: 'Atlantyx OS', titulo: /atlantyx\s*os/i.test(tit) && tit.replace(/\*/g, '').length <= 90 ? tit : 'Atlantyx OS: **sua empresa inteira** numa tela, com IA' }; }
   if (!d.oferta_titulo) d.oferta_titulo = OF.titulo ? '**' + OF.titulo + '**' : '**Mapa de Oportunidades com IA**, grátis';
   d.oferta_sub = _canalOferta(d.oferta_sub || OF.sub || 'por e-mail e WhatsApp em 1 dia útil'); if (d.oferta_sub.length > 58) d.oferta_sub = 'Por e-mail e WhatsApp em 1 dia útil';   // v3.752: se não cabe inteira, vai a frase padrão (antes era cortada no meio)
   const url_qr = lpUrl({ rede, campanha, curto: true });
@@ -1733,7 +1735,7 @@ async function filaProcessar({ lote } = {}) {
       // v2.72: a cena vem do próprio post (escrita pela IA junto com o texto). Sem ela, deriva do
       // texto do post — nunca mais só do "ângulo" em 3 palavras, que deixava o Ideogram inventar.
       // v3.483: arte no padrão do anúncio pago (manchete + benefícios + tela do sistema); só cai na foto do Ideogram se a arte falhar
-      try { const pedir = () => arteOrganica({ texto: it.texto, rede: (Array.isArray(it.redes) ? it.redes[0] : String(it.redes || '').replace(/[{}"]/g, '').split(',')[0]) || 'linkedin', campanha: 'auto-' + it.data });
+      try { const pedir = () => arteOrganica({ texto: it.texto, tema: it.tema, rede: (Array.isArray(it.redes) ? it.redes[0] : String(it.redes || '').replace(/[{}"]/g, '').split(',')[0]) || 'linkedin', campanha: 'auto-' + it.data });
         let ar; try { ar = await pedir(); } catch (e1) { if (Date.now() - T0f > 22000) throw e1; console.warn('[autocampanha] arte falhou, tentando de novo:', e1.message); await new Promise(r => setTimeout(r, 1500)); ar = await pedir(); }   // v3.739: uma falha passageira não derruba mais a arte
         const prox = it.apenas_rascunho ? 'fim' : 'agendar';
         await sql`UPDATE autocampanha_fila SET imagem_url = ${ar.url}, etapa = ${prox}, status = ${prox === 'fim' ? 'pronto' : 'pendente'}, erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`;
@@ -2391,7 +2393,7 @@ async function handler(req, res) {
       return { itens: rows.map(r => ({ ...r, redes: Array.isArray(r.redes) ? r.redes : (() => { try { return JSON.parse(r.redes || '[]'); } catch (_) { return []; } })() })) }; },
     fila_processar:         () => filaProcessar(payload),
     fila_reparar_imagem:    () => filaRepararImagem(payload),
-    linha_ler:              async () => ({ linha: await linhaLer() }), linha_aplicar: () => linhaAplicarFuturos(payload),   // v3.755   // v3.739
+    linha_ler:              async () => ({ linha: await linhaLer(), linhas: await linhasLer() }), linha_aplicar: () => linhaAplicarFuturos(payload),   // v3.755   // v3.739
     fila_limpar:            () => filaLimpar(payload),
     fila_agendar_rascunhos: () => filaAgendarRascunhos(payload),
     autocampanha_diagnostico: () => autoCampanhaDiagnostico(),
@@ -2870,9 +2872,9 @@ async function campanhaCompleta({ forcar = false, onPasso = () => {}, ativarAnun
       if (!slots.length) passo(false, 'Não achei horário livre nos próximos 5 dias. ' + String(ultimoResumo).slice(0, 120));
     } catch (e) { passo(false, 'Horários do dia: ' + String(e.message).slice(0, 140)); }
     const C = await import('./campanhas.js').catch(() => null), icp = est.icp || {}; R.itens = [];
-    const LIN = await linhaLer().catch(() => null); if (LIN) passo(true, `Linha editorial ativa: "${LIN.nome}" em ${LIN.pct}% das campanhas`);   // v3.755
+    const LINS = await linhasLer().catch(() => []); if (LINS.length) passo(true, 'Linhas editoriais ativas: ' + LINS.map(l => `"${l.nome}" em ${l.pct}%`).join(' · ') + ` · Playbook nos ${100 - LINS.reduce((t, l) => t + l.pct, 0)}% restantes`);   // v3.760   // v3.755
     for (let i = 0; i < slots.length; i++) {
-      const iLin = Math.floor(Date.parse(slots[i].data + 'T12:00:00Z') / 864e5) * 3 + i, naLinha = !!LIN && LE.usaLinha(iLin, LIN.pct);
+      const iLin = Math.floor(Date.parse(slots[i].data + 'T12:00:00Z') / 864e5) * 3 + i, LIN = LE.linhaDoSlot(iLin, LINS), naLinha = !!LIN;
       const sel = naLinha ? null : (pbc?.sels?.[i] || null), vtl = sel ? pbc.pb.verticais.find(v => v.id === sel.vertical_id) : null;
       const c = { ...(doDia[doDia.length ? i % doDia.length : 0] || { nome: 'Campanha ' + (i + 1), angulo: est.mudancas?.[0] || '', objetivo: 'Gerar leads do ICP' }), ...(sel ? { vertical_id: sel.vertical_id, angulo_id: sel.angulo_id } : {}), ...(naLinha ? { nome: LE.rotuloDaLinha(LIN, iLin), angulo: LIN.nome, objetivo: 'Gerar leads do ICP com a linha editorial "' + LIN.nome + '"' } : {}) }, s = slots[i]; let camp = null;
       try { camp = (await C._salvar({ campanha: { nome: `${s.data.slice(8)}/${s.data.slice(5, 7)} ${s.hora} · ${String(c.nome).slice(0, 55)}`, objetivo: c.objetivo || 'Gerar leads do ICP e convertê-los em reuniões', inicio: s.data, fim: s.data, orcamento: 0, ...(sel ? { vertical_id: sel.vertical_id, angulo_id: sel.angulo_id } : {}),
@@ -2935,41 +2937,53 @@ async function apagarFuturos({ dias = 14, aplicar = false } = {}) {
   return { dias: n, ate, total: itens.length, apagados: ok.length, apagados_no_metricool: rows.filter(r => r.metricool_id && ok.includes(r.id)).length, falhas };
 }
 // ── v3.755: LINHA EDITORIAL ────────────────────────────────────────────────────────────────────────────────────────────
-async function linhaLer() { let g = null; try { g = await _kvMc(LE.K_LINHA); } catch (_) {} if (g && g.desligada) return null; const L = LE.normalizarLinha(g && g.briefing ? g : LE.LINHA_PADRAO); return L && L.ativa ? L : null; }
-async function linhaSalvar(x = {}, por = '') { if (x.desligar) { await _kvMc(LE.K_LINHA, { desligada: true, em: new Date().toISOString(), por }); return { desligada: true }; }
-  const L = LE.normalizarLinha({ ...x, por, criada_em: new Date().toISOString().slice(0, 10) }); if (!L) throw new Error('A linha editorial precisa de uma diretriz (o que as campanhas devem dizer)'); await _kvMc(LE.K_LINHA, L); return L; }
-// refaz no formato da linha a parte pedida dos posts FUTUROS ainda não publicados: tira do Metricool, troca o tema e devolve o post à fila (texto, arte e agendamento saem de novo)
+// v3.760: VÁRIAS LINHAS ao mesmo tempo (kv 'mkt:linhas_editoriais'). Sem nada gravado, vale o pedido do fundador de 17/12/2026:
+// um terço Atlantyx OS (com a tela do sistema na arte), um terço Barramento de IA (a linha de 14/12, mantida se ele a tiver ajustado pelo chat) e um terço Playbook.
+async function linhasLer() {
+  let g = null; try { g = await _kvMc(LE.K_LINHAS); } catch (_) {}
+  if (g && Array.isArray(g.linhas)) return LE.normalizarLinhas(g.linhas);
+  let ant = null; try { ant = await _kvMc(LE.K_LINHA); } catch (_) {}
+  return LE.normalizarLinhas([ant && ant.briefing ? { ...ant, pct: 33, ativa: true } : LE.LINHAS_PADRAO[0], LE.LINHA_OS]);
+}
+async function linhaLer() { return (await linhasLer())[0] || null; }   // compatibilidade: a primeira linha ativa
+async function linhaSalvar(x = {}, por = '') {
+  const r = LE.aplicarMudanca(await linhasLer(), x && !x.desligar ? { ...x, por, criada_em: new Date().toISOString().slice(0, 10) } : x);
+  await _kvMc(LE.K_LINHAS, { linhas: r.linhas, em: new Date().toISOString(), por });
+  return r.linha && !r.desligada ? { ...r.linha, linhas: r.linhas } : { desligada: true, linhas: r.linhas };
+}
+// refaz, na divisão pedida, os posts FUTUROS ainda não publicados: tira do Metricool, troca o tema e devolve o post à fila (texto, arte e agendamento saem de novo)
 async function linhaAplicarFuturos({ aplicar = true, max = 24 } = {}) {
-  const L = await linhaLer(); if (!L) return { sem_linha: true, convertidos: 0 };
+  const Ls = await linhasLer(); if (!Ls.length) return { sem_linha: true, convertidos: 0 };
   const sql = await _filaTabela(), hoje = _hojeSP(), limite = _reparoLimite();
   const rows = (await sql`SELECT id, data, hora, tipo, tema, status, etapa, metricool_id FROM autocampanha_fila WHERE data >= ${hoje} AND COALESCE(tipo,'post') <> 'story' AND status NOT IN ('falhou', 'processando') ORDER BY data, hora LIMIT 300`).filter(r => `${r.data}T${String(r.hora || '').slice(0, 5)}` > limite);
-  const E = LE.escolherFuturos(rows, L.pct), base = { linha: L.nome, pct: L.pct, futuros: E.total, ja_na_linha: E.ja, alvo: E.alvo };
-  if (!aplicar) return { ...base, simulado: true, a_converter: E.escolhidos.length, exemplos: E.escolhidos.slice(0, 6).map(r => `${String(r.data).slice(8)}/${String(r.data).slice(5, 7)} ${String(r.hora).slice(0, 5)}`) };
+  const E = LE.escolherFuturosMulti(rows, Ls), dm = r => `${String(r.data).slice(8)}/${String(r.data).slice(5, 7)} ${String(r.hora).slice(0, 5)}`;
+  const base = { linha: Ls.map(l => l.nome).join(' + '), pct: Ls.reduce((t, l) => t + l.pct, 0), divisao: E.linhas, futuros: E.total, ja_na_linha: E.linhas.reduce((t, l) => t + l.ja, 0), alvo: E.linhas.reduce((t, l) => t + l.alvo, 0) };
+  if (!aplicar) return { ...base, simulado: true, a_converter: E.escolhidos.length, exemplos: E.escolhidos.slice(0, 6).map(e => dm(e.row) + ' → ' + e.linha.nome) };
   const TOKEN = process.env.METRICOOL_USER_TOKEN, USERID = process.env.METRICOOL_USER_ID, BLOGID = process.env.METRICOOL_BLOG_ID; const feitos = [], erros = [];
-  for (const [k, r] of E.escolhidos.slice(0, max).entries()) { const quando = `${String(r.data).slice(8)}/${String(r.data).slice(5, 7)} ${String(r.hora).slice(0, 5)}`;
-    try { if (r.metricool_id) { try { if (!TOKEN || !USERID || !BLOGID) throw new Error('credenciais do Metricool ausentes'); await mc(`/v2/scheduler/posts/${r.metricool_id}?userId=${USERID}&blogId=${BLOGID}`, TOKEN, 'DELETE'); } catch (e) { if (!/404|not found/i.test(String(e.message))) throw new Error('não saiu do Metricool: ' + e.message); } }
+  for (const [k, e] of E.escolhidos.slice(0, max).entries()) { const r = e.row, quando = dm(r);
+    try { if (r.metricool_id) { try { if (!TOKEN || !USERID || !BLOGID) throw new Error('credenciais do Metricool ausentes'); await mc(`/v2/scheduler/posts/${r.metricool_id}?userId=${USERID}&blogId=${BLOGID}`, TOKEN, 'DELETE'); } catch (er) { if (!/404|not found/i.test(String(er.message))) throw new Error('não saiu do Metricool: ' + er.message); } }
       const i = Math.floor(Date.parse(r.data + 'T12:00:00Z') / 864e5) * 3 + k;
-      await sql`UPDATE autocampanha_fila SET tema = ${LE.temaDaLinha(L, i)}, texto = NULL, angulo = NULL, oferta = NULL, imagem_url = NULL, imagem_prompt = NULL, metricool_id = NULL, etapa = 'texto', status = 'pendente', tentativas = 0, erro = NULL, atualizado_em = NOW() WHERE id = ${r.id}`;
-      feitos.push(quando); } catch (e) { erros.push(quando + ': ' + String(e.message).slice(0, 90)); } }
+      await sql`UPDATE autocampanha_fila SET tema = ${LE.temaDaLinha(e.linha, i)}, texto = NULL, angulo = NULL, oferta = NULL, imagem_url = NULL, imagem_prompt = NULL, metricool_id = NULL, etapa = 'texto', status = 'pendente', tentativas = 0, erro = NULL, atualizado_em = NOW() WHERE id = ${r.id}`;
+      feitos.push(quando + ' → ' + e.linha.nome); } catch (er) { erros.push(quando + ': ' + String(er.message).slice(0, 90)); } }
   if (feitos.length) { try { await kanbanSincronizarFila({ dias: 21 }); } catch (_) {} }
   return { ...base, convertidos: feitos.length, quais: feitos, erros, restam: Math.max(0, E.escolhidos.length - feitos.length - erros.length) };
 }
-// aplica UMA vez cada linha nova aos posts futuros, sem ninguém pedir de novo (roda na folga da fila)
-async function linhaAutoAplicar() { const L = await linhaLer(); if (!L) return null; const K = 'mkt:linha_aplicada', a = await _kvMc(K).catch(() => null); if (a && a.id === L.id && a.pct === L.pct && !a.restam) return null;
-  const r = await linhaAplicarFuturos({}); await _kvMc(K, { id: L.id, pct: L.pct, em: new Date().toISOString(), convertidos: r.convertidos || 0, restam: r.restam || 0 }).catch(() => {}); return r; }
+// aplica UMA vez cada divisão nova aos posts futuros, sem ninguém pedir de novo (roda na folga da fila)
+async function linhaAutoAplicar() { const Ls = await linhasLer(); if (!Ls.length) return null; const K = 'mkt:linha_aplicada', ass = Ls.map(l => l.id + ':' + l.pct).join('|'), a = await _kvMc(K).catch(() => null); if (a && a.ass === ass && !a.restam) return null;
+  const r = await linhaAplicarFuturos({}); await _kvMc(K, { ass, em: new Date().toISOString(), convertidos: r.convertidos || 0, restam: r.restam || 0 }).catch(() => {}); return r; }
 // v3.739: CONSERTO AUTOMÁTICO de post futuro do agente que ficou sem imagem. Um por chamada (cron da fila, quando ocioso).
 // Gera a arte no modelo "oferta"; se o post já estava no Metricool sem imagem, tira de lá e reagenda com a imagem (o Instagram, que tinha sido pulado, volta).
 async function filaRepararImagem({ forcar = false } = {}) {
   const sql = await _filaTabela(), hoje = _hojeSP();
   // v3.745: além de quem está sem imagem, revisa os posts já PROGRAMADOS cuja imagem não está no formato atual (foto do gerador ou arte anterior ao modelo "oferta")
-  const rows = await sql`SELECT id, data, hora, tipo, redes::text AS redes, status, etapa, metricool_id, imagem_url, texto, com_imagem, apenas_rascunho, erro FROM autocampanha_fila WHERE data >= ${hoje} AND texto IS NOT NULL ORDER BY data, hora LIMIT 200`;
+  const rows = await sql`SELECT id, data, hora, tipo, redes::text AS redes, status, etapa, metricool_id, imagem_url, texto, tema, com_imagem, apenas_rascunho, erro FROM autocampanha_fila WHERE data >= ${hoje} AND texto IS NOT NULL ORDER BY data, hora LIMIT 200`;
   const ids = [...new Set(rows.map(r => _idMidia(r.imagem_url)).filter(Boolean))], midias = {};
   if (ids.length) { try { for (const m of await sql`SELECT id, origem, criado_em FROM media_arquivos WHERE id = ANY(${ids})`) midias[m.id] = m; } catch (e) { console.warn('[reparo] mídias:', e.message); } }
   const K = 'mc:fila_reparo', tent = forcar ? {} : ((await _kvMc(K).catch(() => null)) || {}), esc = candidatoRevisao(rows, { limite: _reparoLimite(), tent, midias });
   if (!esc) return { nada: true, na_fila: rows.length };
   const it = esc.it, motivo = esc.motivo, textoNovo = _textoNoFormato(it.texto, it.redes);
   const gravar = async erro => { try { await _kvMc(K, _reparoRegistrar((await _kvMc(K).catch(() => null)) || {}, esc.chave, erro)); } catch (_) {} };
-  let ar; try { ar = await arteOrganica({ texto: it.texto, rede: String(it.redes || '').replace(/[\[\]{}"\s]/g, '').split(',')[0] || 'linkedin', campanha: 'auto-' + it.data }); }
+  let ar; try { ar = await arteOrganica({ texto: it.texto, tema: it.tema, rede: String(it.redes || '').replace(/[\[\]{}"\s]/g, '').split(',')[0] || 'linkedin', campanha: 'auto-' + it.data }); }
   catch (e) { await gravar(e.message); try { await sql`UPDATE autocampanha_fila SET erro = ${('sem imagem — conserto automático falhou: ' + String(e.message)).substring(0, 240)}, atualizado_em = NOW() WHERE id = ${it.id} AND imagem_url IS NULL`; } catch (_) {} return { id: it.id, data: it.data, hora: it.hora, erro: e.message }; }
   const plano = planoReparo(it);
   if (plano === 'reagendar') { const TOKEN = process.env.METRICOOL_USER_TOKEN, USERID = process.env.METRICOOL_USER_ID, BLOGID = process.env.METRICOOL_BLOG_ID;
@@ -3033,4 +3047,4 @@ function _relatorioCiclo(R, est) {
     `### O que foi feito hoje\n${R.passos.map(p => (p.ok ? '✓ ' : '✗ ') + p.t).join('\n')}`, `### Verba de mídia paga\nTeto R$ ${R.verba.teto}/mês · comprometido R$ ${R.verba.comprometido} · disponível R$ ${R.verba.disponivel} · hoje até R$ ${R.verba.dia}`, `### Riscos\n${L(est.riscos)}`].join('\n\n');
 }
 
-export { autoCampanhaSegunda, campanhaCompleta, verificarPublicacoes, _problemasFuturos, _estadoPost, apagarFuturos, linhaLer, linhaSalvar, linhaAplicarFuturos }; // v3.593: o agente de marketing do ATLAS roda o ciclo diário completo
+export { autoCampanhaSegunda, campanhaCompleta, verificarPublicacoes, _problemasFuturos, _estadoPost, apagarFuturos, linhaLer, linhasLer, linhaSalvar, linhaAplicarFuturos }; // v3.593: o agente de marketing do ATLAS roda o ciclo diário completo
