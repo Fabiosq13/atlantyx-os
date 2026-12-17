@@ -91,6 +91,12 @@ Fonte única de receita prevista: alimenta extrato futuro, fluxo de 12 meses, pr
 - **Esteira de Demandas:** 📋 Spec para o Claude (um card ou vários marcados); o card vai para Concluídas.
 - **Estúdio Higgsfield:** precisa de `HF_API_KEY_ID`/`HF_API_KEY_SECRET` na Vercel e do caminho do modelo de vídeo.
 - **IAs com To-do:** estratégia, planejamento e riscos criam tarefas; o Raio-X do funil pago fica em Desempenho; o ATLAS aparece em cada tela do Diagnóstico.
+- **🛡 Governança de IA** (v3.759 · `api/governanca.js`, `lib/governanca.js`, `lib/governanca-trilha.js`, `public/governanca-ui.js`, menu "Governança de IA", só administrador):
+  - governança = observabilidade + segurança + FinOps (arquitetura do fundador) + políticas e aprovações;
+  - **Inventário:** agentes do ATLAS, robôs que gastam IA e rotinas do `vercel.json`, com saúde (rodando, falhou, parado, rascunho);
+  - **FinOps:** lê `ia:uso:*` (custo estimado em US$) por área, origem, modelo e dia; orçamento mensal em `gov:politica`; com "bloquear", a guarda (`lib/qa-guard.js`) recusa chamadas de IA ao atingir o teto (se não conseguir ler, não bloqueia);
+  - **Segurança:** usuários e perfis, integrações (só existe/não existe), postura e **trilha de auditoria** (`gov:trilha:AAAA-MM-DD`: hora, usuário, rota:ação; nunca corpo, senha ou IP), gravada pela guarda para ações que mudam algo e por `api/auth.js` para logins;
+  - **Políticas:** limites editáveis + regras fixas garantidas pelo código (`REGRAS_FIXAS`) + aprovações do Kanban de Ações do sistema.
 
 ## 6. Preferências e decisões do fundador
 - Ele aprova toda decisão da IA que tenha efeito externo. A IA propõe, mostra o porquê e deixa pronto.

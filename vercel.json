@@ -70,9 +70,21 @@
     }
   ],
   "redirects": [
-    { "source": "/apresentacao/:k", "destination": "/a/:k", "permanent": false },
-    { "source": "/q/:rede/:campanha", "destination": "/captura.html?utm_source=:rede&utm_medium=qrcode&utm_campaign=:campanha", "permanent": false },
-    { "source": "/q/:rede", "destination": "/captura.html?utm_source=:rede&utm_medium=qrcode", "permanent": false }
+    {
+      "source": "/apresentacao/:k",
+      "destination": "/a/:k",
+      "permanent": false
+    },
+    {
+      "source": "/q/:rede/:campanha",
+      "destination": "/captura.html?utm_source=:rede&utm_medium=qrcode&utm_campaign=:campanha",
+      "permanent": false
+    },
+    {
+      "source": "/q/:rede",
+      "destination": "/captura.html?utm_source=:rede&utm_medium=qrcode",
+      "permanent": false
+    }
   ],
   "functions": {
     "api/db.js": {
@@ -229,6 +241,10 @@
     },
     "api/campanhas.js": {
       "maxDuration": 90
+    },
+    "api/governanca.js": {
+      "maxDuration": 60,
+      "includeFiles": "vercel.json"
     }
   },
   "crons": [

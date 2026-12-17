@@ -1,4 +1,5 @@
 import { comGuarda } from '../lib/qa-guard.js';
+import { registrar as trilha } from '../lib/governanca-trilha.js'; // v3.759: logins e mudanças de acesso na trilha de auditoria
 import { carregar, limparCache, authAtiva, primeiroAcesso, bancoIndisponivel, lerSessao, conferirLogin, criarSessao, cookieSessao, hashSenha, senhaForte, sql as sqlAcesso, novoId } from '../lib/acesso.js';
 // api/auth.js — v3.81 · Login, usuários, perfis e telas do Atlantyx OS
 // GET                          → { ativa, logado, primeiro_acesso, usuario: { login, nome, admin, perfil, telas } }
@@ -35,10 +36,11 @@ async function handler(req, res) {
     if (t && t.n >= 8 && t.ate > Date.now()) return res.status(429).json({ success: false, error: 'Muitas tentativas. Aguarde 15 minutos.' });
     const u = await conferirLogin(b.login || b.email, b.senha);
     if (!u && await bancoIndisponivel()) return res.status(503).json({ success: false, error: 'O banco de dados está indisponível no momento (' + String(await bancoIndisponivel()).substring(0, 120) + '). O login volta assim que o banco responder.' });
-    if (!u) { const n = (t && t.ate > Date.now() ? t.n : 0) + 1; tentativas.set(ip, { n, ate: Date.now() + 15 * 60000 }); await sleep(600); return res.status(401).json({ success: false, error: 'Login ou senha incorretos.' }); }
+    if (!u) { const n = (t && t.ate > Date.now() ? t.n : 0) + 1; tentativas.set(ip, { n, ate: Date.now() + 15 * 60000 }); await trilha({ u: String(b.login || b.email || '').toLowerCase(), o: 'auth:login', t: 'login_falhou', d: 'tentativa ' + n }); await sleep(600); return res.status(401).json({ success: false, error: 'Login ou senha incorretos.' }); }
     tentativas.delete(ip);
     const d = await carregar();
     if (u.id) { try { const s = await sqlAcesso(); await s`UPDATE atx_usuarios SET ultimo_login = NOW() WHERE id = ${u.id}`; } catch (_) {} }
+    await trilha({ u: u.login, o: 'auth:login', t: 'login' });
     res.setHeader('Set-Cookie', cookieSessao(criarSessao(d.segredo, u), req));
     return res.status(200).json({ success: true, usuario: u.login, trocar_senha: !!u.trocar_senha });
   }
@@ -78,6 +80,7 @@ async function handler(req, res) {
   if (!s.admin) return res.status(403).json({ success: false, error: 'Só o perfil Administrador pode gerenciar usuários, perfis e telas.' });
   const sq = await sqlAcesso();
   const fim = (dados) => { limparCache(); return res.status(200).json({ success: true, ...dados }); };
+  if (/^(usuario|perfil|telas)_(salvar|excluir|sincronizar)$/.test(acao)) await trilha({ u: s.login, o: 'auth:' + acao, t: 'acesso', d: String(b.login || b.nome || b.id || '').slice(0, 80) });
 
   switch (acao) {
     case 'usuarios_listar': { const d = await carregar(true); return res.status(200).json({ success: true, usuarios: d.usuarios.map(pub).sort((a, c) => a.login.localeCompare(c.login)), perfis: d.perfis }); }
