@@ -1769,6 +1769,8 @@ async function filaProcessar({ lote } = {}) {
       return { id: it.id, etapa: 'imagem', ok: true, proxima: prox };
     }
     if (it.etapa === 'agendar') {
+      // v3.761: APROVAÇÃO ANTES DE PUBLICAR — post gerado pelo agente (ciclo diário ou linha editorial) não vai para o Metricool sem a aprovação no Kanban
+      if (await _precisaAprovar(it)) { await sql`UPDATE autocampanha_fila SET apenas_rascunho = true, etapa = 'fim', status = 'pronto', erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`; try { await kanbanSincronizarFila({ dias: 7 }); } catch (_) {} return { id: it.id, etapa: 'agendar', ok: true, aguardando_aprovacao: true }; }
       const a = await autoCampanhaAgendarUm({ post: { texto: it.texto, data: it.data, hora: it.hora, comentario: it.comentario, imagem_url: it.imagem_url }, blog_id: it.blog_id, redes: it.redes });
       await sql`UPDATE autocampanha_fila SET metricool_id = ${a.metricool_id || null}, etapa = 'fim', status = 'pronto', erro = NULL, atualizado_em = NOW() WHERE id = ${it.id}`;
       try { await kanbanSincronizarFila({ dias: 7 }); } catch (_) {}   // v3.712: o post agendado aparece no Kanban na hora
@@ -1777,6 +1779,25 @@ async function filaProcessar({ lote } = {}) {
     await sql`UPDATE autocampanha_fila SET status = 'pronto', atualizado_em = NOW() WHERE id = ${it.id}`;
     return { id: it.id, ok: true };
   } catch (e) { if (e.metricool_id) { try { await sql`UPDATE autocampanha_fila SET metricool_id = ${e.metricool_id} WHERE id = ${it.id}`; } catch (_) {} } return await falhar(e.message); }
+}
+// v3.761: APROVAÇÃO ANTES DE PUBLICAR (pedido do fundador em 17/12/2026). Ligada por padrão; kv 'mkt:aprovacao_previa' {ligada:false} desliga.
+// Vale para o que o AGENTE gera sozinho (ciclo diário e posts refeitos por linha editorial). O que a pessoa manda agendar na tela continua direto.
+const K_PREVIA = 'mkt:aprovacao_previa', K_APROVADOS = 'mkt:fila_aprovados';
+async function aprovacaoPrevia() { try { const v = await _kvMc(K_PREVIA); return !(v && v.ligada === false); } catch (_) { return true; } }
+async function aprovacaoPreviaSalvar({ ligada } = {}, por = '') { const v = { ligada: ligada !== false, em: new Date().toISOString(), por }; await _kvMc(K_PREVIA, v); return v; }
+async function _loteDoAgente(lote) { if (!lote) return false; try { const m = (await _kvMc('mkt:lote_campanha')) || {}; if (m[lote]) return true; const h = await _kvMc('mkt:camp_hoje'); return !!(h?.itens || []).some(i => i.lote === lote); } catch (_) { return false; } }
+async function _precisaAprovar(it) {
+  if (!(await aprovacaoPrevia())) return false;
+  if (!(String(it.tema || '').startsWith(LE.MARCA) || await _loteDoAgente(it.lote))) return false;
+  try { const ap = (await _kvMc(K_APROVADOS)) || []; return !ap.includes(it.id); } catch (_) { return true; }
+}
+async function _marcarAprovados(ids) { try { const ap = (await _kvMc(K_APROVADOS)) || []; await _kvMc(K_APROVADOS, [...new Set([...ids, ...ap])].slice(0, 600)); } catch (e) { console.warn('[aprovação]', e.message); } }
+// posts do agente que ainda estão sendo gerados e iriam direto para o Metricool: viram rascunho para aprovação (roda no cron da fila)
+async function _previaAlcancar() {
+  if (!(await aprovacaoPrevia())) return 0; const sql = await _filaTabela(), hoje = _hojeSP();
+  let lotes = []; try { const m = (await _kvMc('mkt:lote_campanha')) || {}, h = await _kvMc('mkt:camp_hoje'); lotes = [...new Set([...Object.keys(m).slice(-200), ...(h?.itens || []).map(i => i.lote).filter(Boolean)])]; } catch (_) {}
+  const r = await sql`UPDATE autocampanha_fila SET apenas_rascunho = true, atualizado_em = NOW() WHERE metricool_id IS NULL AND apenas_rascunho = false AND etapa IN ('texto', 'imagem') AND data >= ${hoje} AND (tema LIKE ${LE.MARCA + '%'} OR lote = ANY(${lotes})) RETURNING id`;
+  return r.length;
 }
 // v2.70: agenda os RASCUNHOS já prontos — sem reescrever texto nem regerar imagem.
 // Muda os itens prontos e não agendados para a etapa "agendar"; a fila faz o resto.
@@ -1793,7 +1814,8 @@ async function filaAgendarRascunhos({ lote, ids } = {}) {
   const passados = await sql`SELECT id, data, hora FROM autocampanha_fila WHERE id = ANY(${lista}) AND (data || ' ' || hora) < TO_CHAR(NOW() AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD HH24:MI')`;
   const idsPassados = new Set(passados.map(p => p.id));
   const validos = lista.filter(id => !idsPassados.has(id));
-  if (validos.length) await sql`UPDATE autocampanha_fila SET apenas_rascunho = false, etapa = 'agendar', status = 'pendente', tentativas = 0, erro = NULL, atualizado_em = NOW() WHERE id = ANY(${validos})`;
+  if (validos.length) { await _marcarAprovados(validos);   // v3.761: aprovado por uma pessoa → pode ir para o Metricool
+    await sql`UPDATE autocampanha_fila SET apenas_rascunho = false, etapa = 'agendar', status = 'pendente', tentativas = 0, erro = NULL, atualizado_em = NOW() WHERE id = ANY(${validos})`; }
   const lotes = await sql`SELECT DISTINCT lote FROM autocampanha_fila WHERE id = ANY(${lista})`;
   return { agendando: validos.length, pulados_horario_passado: passados.map(p => `${p.data} ${p.hora}`), lotes: lotes.map(l => l.lote) };
 }
@@ -2249,7 +2271,8 @@ async function handler(req, res) {
   // v2.68: cron da fila — um passo por minuto, em segundo plano
   if (req.method === 'GET' && req.query?.cron === 'fila') {
     // v3.237: UM passo por chamada (dois passos + guardiões passavam dos 60 s e a função era cortada no meio)
-    try { const t0 = Date.now(); const out = [await filaProcessar({})];
+    try { const t0 = Date.now(); try { await _previaAlcancar(); } catch (e) { console.warn('[aprovação prévia]', e.message); }   // v3.761
+      const out = [await filaProcessar({})];
       let icp = null, icpConteudo = null, leads = null, avisoFila = null, reparo = null;
       if (out[0].ocioso) {
         try { avisoFila = await filaAvisarConclusao(); } catch (e) { avisoFila = { erro: e.message }; } // v3.584
@@ -2396,6 +2419,7 @@ async function handler(req, res) {
     linha_ler:              async () => ({ linha: await linhaLer(), linhas: await linhasLer() }), linha_aplicar: () => linhaAplicarFuturos(payload),   // v3.755   // v3.739
     fila_limpar:            () => filaLimpar(payload),
     fila_agendar_rascunhos: () => filaAgendarRascunhos(payload),
+    aprovacao_previa_ler:   async () => ({ ligada: await aprovacaoPrevia() }), aprovacao_previa_salvar: () => aprovacaoPreviaSalvar(payload, req.sessao?.login || req.usuario || ''),   // v3.761
     autocampanha_diagnostico: () => autoCampanhaDiagnostico(),
     story_agendar:          () => storyAgendar(payload),
     autocampanha_planejar:  () => autoCampanhaPlanejar(payload),
@@ -2872,6 +2896,7 @@ async function campanhaCompleta({ forcar = false, onPasso = () => {}, ativarAnun
       if (!slots.length) passo(false, 'Não achei horário livre nos próximos 5 dias. ' + String(ultimoResumo).slice(0, 120));
     } catch (e) { passo(false, 'Horários do dia: ' + String(e.message).slice(0, 140)); }
     const C = await import('./campanhas.js').catch(() => null), icp = est.icp || {}; R.itens = [];
+    const PREVIA = await aprovacaoPrevia(); passo(true, PREVIA ? 'Aprovação antes de publicar: LIGADA — os posts de hoje ficam em Revisão no Kanban e só são agendados depois de aprovados' : 'Aprovação antes de publicar: desligada — os posts são agendados direto');   // v3.761
     const LINS = await linhasLer().catch(() => []); if (LINS.length) passo(true, 'Linhas editoriais ativas: ' + LINS.map(l => `"${l.nome}" em ${l.pct}%`).join(' · ') + ` · Playbook nos ${100 - LINS.reduce((t, l) => t + l.pct, 0)}% restantes`);   // v3.760   // v3.755
     for (let i = 0; i < slots.length; i++) {
       const iLin = Math.floor(Date.parse(slots[i].data + 'T12:00:00Z') / 864e5) * 3 + i, LIN = LE.linhaDoSlot(iLin, LINS), naLinha = !!LIN;
@@ -2881,7 +2906,7 @@ async function campanhaCompleta({ forcar = false, onPasso = () => {}, ativarAnun
         plano: { tipo: 'proprio', objetivo: c.objetivo || 'Gerar leads qualificados do ICP', publico: vtl ? `${vtl.nome}: ${vtl.decisores.join(', ')}` : (icp.quem_compra || 'C-levels e donos de empresas médias e grandes'), oferta: 'Mapa de Oportunidades com IA (grátis, sem reunião, por e-mail e WhatsApp)', dor: vtl ? vtl.dores.join('; ') : (icp.dores || []).join('; '), prova: '17 anos de mercado; clientes de energia e financeiro', mensagem: c.angulo || '', racional: [`Criada em ${hojeSP} pelo agente de marketing`, sel ? `Playbook ${pbc.pb.horizonte} v${pbc.pb.versao}: vertical ${sel.vertical_nome} × ângulo ${sel.angulo_nome}${sel.exploracao ? ' (teste)' : ''}` : '', ...(est.aprendizados || [])].filter(Boolean).join('\n') },
         metas: { leads: Number(c.meta_leads) || null, reunioes: null } } }, 'agente-marketing')).campanha; } catch (e) { passo(false, `Não consegui cadastrar a campanha das ${s.hora}: ${String(e.message).slice(0, 100)}`); }
       try { const PBL = sel ? await import('../lib/playbook.js') : null, tema = [c.angulo, sel ? PBL.briefingSelecao(pbc.pb, sel) : est.mudancas?.[0], 'Evitar: ' + ((vtl?.evitar || icp.evitar || []).join('; ') || 'conteúdo fora do ICP')].filter(Boolean).join(' · ').substring(0, 1400), temaFinal = naLinha ? LE.temaDaLinha(LIN, iLin) : tema;
-        const f = await filaEnfileirar({ slots: [s], tema: temaFinal, redes: ['linkedin', 'instagram', 'facebook'], apenas_rascunho: false, com_imagem: true, stories: false, avisar: false });
+        const f = await filaEnfileirar({ slots: [s], tema: temaFinal, redes: ['linkedin', 'instagram', 'facebook'], apenas_rascunho: PREVIA, com_imagem: true, stories: false, avisar: false });
         R.itens.push({ hora: s.hora, data: s.data, nome: c.nome, campanha_id: camp?.id || null, lote: f.lote, final: false, notificado: false }); R.campanhas.push({ hora: s.hora, nome: c.nome, angulo: c.angulo, cadastrada: !!camp, vertical: sel?.vertical_nome || null, angulo_pb: sel?.angulo_nome || null });
         if (sel) { const plv = await _planoMc().catch(() => null), tr = plv ? escolherTrilha(plv.plano, s.data + '_' + s.hora) : null; (R.pbReg = R.pbReg || []).push({ data: s.data, hora: s.hora, vertical: sel.vertical_id, angulo: sel.angulo_id, utm: `${tr ? 'alv-' + tr.id + '_' : ''}${s.data}_${s.hora.replace(':', '')}`, nome: c.nome, exploracao: sel.exploracao }); }
         passo(true, `Campanha das ${s.hora} "${c.nome}": ${camp ? 'cadastrada e ' : ''}na fila para publicar (texto, imagem e agendamento no Metricool em segundo plano)`); } catch (e) { passo(false, `Campanha das ${s.hora} "${c.nome}" NÃO foi para a fila: ${String(e.message).slice(0, 120)}`); }
@@ -2959,14 +2984,14 @@ async function linhaAplicarFuturos({ aplicar = true, max = 24 } = {}) {
   const E = LE.escolherFuturosMulti(rows, Ls), dm = r => `${String(r.data).slice(8)}/${String(r.data).slice(5, 7)} ${String(r.hora).slice(0, 5)}`;
   const base = { linha: Ls.map(l => l.nome).join(' + '), pct: Ls.reduce((t, l) => t + l.pct, 0), divisao: E.linhas, futuros: E.total, ja_na_linha: E.linhas.reduce((t, l) => t + l.ja, 0), alvo: E.linhas.reduce((t, l) => t + l.alvo, 0) };
   if (!aplicar) return { ...base, simulado: true, a_converter: E.escolhidos.length, exemplos: E.escolhidos.slice(0, 6).map(e => dm(e.row) + ' → ' + e.linha.nome) };
-  const TOKEN = process.env.METRICOOL_USER_TOKEN, USERID = process.env.METRICOOL_USER_ID, BLOGID = process.env.METRICOOL_BLOG_ID; const feitos = [], erros = [];
+  const TOKEN = process.env.METRICOOL_USER_TOKEN, USERID = process.env.METRICOOL_USER_ID, BLOGID = process.env.METRICOOL_BLOG_ID; const feitos = [], erros = [], previa = await aprovacaoPrevia();
   for (const [k, e] of E.escolhidos.slice(0, max).entries()) { const r = e.row, quando = dm(r);
     try { if (r.metricool_id) { try { if (!TOKEN || !USERID || !BLOGID) throw new Error('credenciais do Metricool ausentes'); await mc(`/v2/scheduler/posts/${r.metricool_id}?userId=${USERID}&blogId=${BLOGID}`, TOKEN, 'DELETE'); } catch (er) { if (!/404|not found/i.test(String(er.message))) throw new Error('não saiu do Metricool: ' + er.message); } }
       const i = Math.floor(Date.parse(r.data + 'T12:00:00Z') / 864e5) * 3 + k;
-      await sql`UPDATE autocampanha_fila SET tema = ${LE.temaDaLinha(e.linha, i)}, texto = NULL, angulo = NULL, oferta = NULL, imagem_url = NULL, imagem_prompt = NULL, metricool_id = NULL, etapa = 'texto', status = 'pendente', tentativas = 0, erro = NULL, atualizado_em = NOW() WHERE id = ${r.id}`;
+      await sql`UPDATE autocampanha_fila SET tema = ${LE.temaDaLinha(e.linha, i)}, texto = NULL, angulo = NULL, oferta = NULL, imagem_url = NULL, imagem_prompt = NULL, metricool_id = NULL, etapa = 'texto', status = 'pendente', tentativas = 0, erro = NULL, apenas_rascunho = ${previa}, atualizado_em = NOW() WHERE id = ${r.id}`;
       feitos.push(quando + ' → ' + e.linha.nome); } catch (er) { erros.push(quando + ': ' + String(er.message).slice(0, 90)); } }
   if (feitos.length) { try { await kanbanSincronizarFila({ dias: 21 }); } catch (_) {} }
-  return { ...base, convertidos: feitos.length, quais: feitos, erros, restam: Math.max(0, E.escolhidos.length - feitos.length - erros.length) };
+  return { ...base, aguardam_aprovacao: previa, convertidos: feitos.length, quais: feitos, erros, restam: Math.max(0, E.escolhidos.length - feitos.length - erros.length) };
 }
 // aplica UMA vez cada divisão nova aos posts futuros, sem ninguém pedir de novo (roda na folga da fila)
 async function linhaAutoAplicar() { const Ls = await linhasLer(); if (!Ls.length) return null; const K = 'mkt:linha_aplicada', ass = Ls.map(l => l.id + ':' + l.pct).join('|'), a = await _kvMc(K).catch(() => null); if (a && a.ass === ass && !a.restam) return null;
@@ -3025,7 +3050,7 @@ async function _verificarPublicacoes() {
         if (e.estado === 'publicado') veredito = { estado: 'publicado', texto: 'publicada com sucesso em ' + lista };
         else if (e.estado === 'erro') veredito = { estado: 'erro', texto: 'ERRO ao publicar (' + lista + '): ' + String(e.motivo).slice(0, 200) };
         else if (agoraMin > _minutos(it.hora) + 40) veredito = { estado: 'erro', texto: 'passou 40 min do horário e o Metricool não confirmou a publicação (' + lista + ')' }; } catch (e) { /* tenta de novo na próxima hora */ }
-    } else if (row.status === 'pronto' && !row.metricool_id && agoraMin > _minutos(it.hora) + 40) veredito = { estado: 'erro', texto: 'ficou pronta mas não foi agendada no Metricool' };
+    } else if (row.status === 'pronto' && !row.metricool_id && agoraMin > _minutos(it.hora) + 40) veredito = (await aprovacaoPrevia()) ? { estado: 'aguardando', texto: 'ficou pronta e passou do horário SEM a sua aprovação no Kanban — não foi publicada' } : { estado: 'erro', texto: 'ficou pronta mas não foi agendada no Metricool' };
     if (veredito) { it.final = true; it.notificado = true; it.veredito = veredito; novos.push(it); }
   }
   if (novos.length) {

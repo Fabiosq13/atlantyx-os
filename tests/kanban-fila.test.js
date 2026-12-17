@@ -36,3 +36,14 @@ test('v3.718: post que falhou e já venceu não vira card e sai do Kanban se ain
   assert.equal(r.removidos, 1); assert.deepEqual(r.pecas.map(p => p.id), ['peca_auto_ag_21']);
   const futuro = it({ id: 22, data: '2026-12-08', status: 'falhou', metricool_id: null, imagem_url: null }); assert.equal(sincronizar([], [futuro], { agoraSP }).pecas.length, 1);
 });
+// ── v3.761: aprovação antes de publicar ──
+test('post retirado do Metricool e refeito volta para Revisão com texto e arte novos; aprovado e publicado não mudam', async () => {
+  const { sincronizar, idCard } = await import('../lib/kanban-fila.js'); const agoraSP = '2026-12-17T08:00';
+  const base = { id: 'f1', lote: 'l1', data: '2026-12-20', hora: '08:30', redes: ['linkedin'], texto: 'Texto antigo sintético', imagem_url: 'https://exemplo.invalid/a.jpg', metricool_id: 'm1', status: 'pronto', criado_em: '2026-12-16T10:00:00Z' };
+  let r = sincronizar([], [base], { agoraSP }); assert.equal(r.pecas[0].status, 'Agendado');
+  const refeito = { ...base, metricool_id: null, texto: 'Texto novo sintético da linha', imagem_url: 'https://exemplo.invalid/b.jpg' };
+  r = sincronizar(r.pecas, [refeito], { agoraSP }); const c = r.pecas.find(p => p.id === idCard(base));
+  assert.equal(c.status, 'Revisão'); assert.equal(c.copy, 'Texto novo sintético da linha'); assert.equal(c.design, 'https://exemplo.invalid/b.jpg'); assert.equal(c.agendado_para, null); assert.equal(r.atualizados, 1);
+  const aprov = r.pecas.map(p => ({ ...p, status: 'Aprovado' })); const r2 = sincronizar(aprov, [{ ...refeito, texto: 'outro texto' }], { agoraSP }); assert.equal(r2.pecas[0].status, 'Aprovado'); assert.equal(r2.pecas[0].copy, 'Texto novo sintético da linha');
+  const r3 = sincronizar(aprov, [{ ...refeito, metricool_id: 'm2' }], { agoraSP }); assert.equal(r3.pecas[0].status, 'Agendado', 'aprovado e agendado: o card avança');
+  const r4 = sincronizar(r.pecas, [refeito], { agoraSP }); assert.equal(r4.atualizados, 0, 'sem mudança, não regrava'); });

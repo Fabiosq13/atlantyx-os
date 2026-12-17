@@ -9539,6 +9539,8 @@ function aprovarPeca(id, evt) {
   p.status = 'Aprovado'; p.atualizado_em = new Date().toISOString();
   salvarKanbanNoBanco(); // v3.23: a aprovação se perdia ao recarregar a página
   addLog('ok', '[Kanban] Aprovado: ' + p.titulo);
+  // v3.761: post do agente de marketing — aprovar é o que manda agendar no Metricool (antes ele ia direto, sem aprovação)
+  if (p.fila_id) { _kbAgendarAprovados([p]); renderKanban(); if (selecionarPeca) selecionarPeca(id); return; }
   toast('Aprovado: ' + p.titulo, 'success');
   // Agendar no HubSpot
   fetch('/api/s2-creative', {
@@ -9548,6 +9550,17 @@ function aprovarPeca(id, evt) {
   }).then(() => addLog('ok', '[HubSpot] Post agendado: ' + p.titulo)).catch(()=>{});
   renderKanban();
   if (selecionarPeca) selecionarPeca(id);
+}
+
+// v3.761: manda para o Metricool os posts do agente que acabaram de ser aprovados (o agendamento sai em até 1 minuto, pela fila)
+async function _kbAgendarAprovados(pecas) {
+  const ids = pecas.map(p => p.fila_id).filter(Boolean); if (!ids.length) return;
+  try { const r = await mcApi('fila_agendar_rascunhos', { ids }), pas = r.pulados_horario_passado || [];
+    if (r.agendando) toast(r.agendando + ' post(s) aprovado(s): o agendamento no Metricool sai em até 1 minuto', 'success');
+    if (pas.length) alert('Aprovado, mas ' + pas.length + ' post(s) estavam com o horário já passado e NÃO serão publicados:\n' + pas.join('\n') + '\n\nMude a data do card ou peça ao agente para gerar de novo.');
+    if (!r.agendando && !pas.length) toast(r.aviso || 'Aprovado. O post ainda está sendo gerado; aprove de novo quando texto e imagem estiverem prontos.', 'info');
+    try { mcApi('fila_processar', {}).catch(() => {}); } catch (_) {}
+  } catch (e) { toast('Aprovado no Kanban, mas não consegui mandar agendar: ' + e.message, 'error'); }
 }
 
 function recusarPeca(id, evt) {
@@ -9573,9 +9586,11 @@ function solicitarAjuste(id) {
 
 function aprovarTodosKanban() {
   const _ag = new Date().toISOString();
-  kanbanPecas.filter(p => p.status === 'Revisão').forEach(p => { p.status = 'Aprovado'; p.atualizado_em = _ag; });
+  const _rev = kanbanPecas.filter(p => p.status === 'Revisão');
+  _rev.forEach(p => { p.status = 'Aprovado'; p.atualizado_em = _ag; });
   salvarKanbanNoBanco();
   renderKanban();
+  _kbAgendarAprovados(_rev);   // v3.761
   addLog('ok', '[Kanban] Todas peças aprovadas');
   toast('Todas aprovadas!', 'success');
 }
@@ -38177,7 +38192,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.760] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.761] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -38193,7 +38208,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.760';
+window.__ATX_BUILD_ID__ = 'ATX-v3.761';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 // v3.690: vale também depois do login (quando o perfil é aplicado) — só enquanto o usuário ainda não navegou por conta própria
 window._abrirCasa = () => { try { if (window._casaFeita || !/^#?$/.test(location.hash) || !document.getElementById('page-dash')?.classList.contains('active')) return; if (typeof _navHist !== 'undefined' && _navHist.length) return; const d = window._telaCasa ? window._telaCasa() : 's0assuntos'; if (d !== 'dash') { nav(d, document.querySelector('.sbi[onclick*="\'' + d + '\'"]')); if (document.getElementById('page-' + d)?.classList.contains('active')) { window._casaFeita = true; try { _navHist.length = 0; } catch (_) {} } } } catch (_) {} };
