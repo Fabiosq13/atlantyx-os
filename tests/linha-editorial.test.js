@@ -26,7 +26,7 @@ test('bloco emitido pelo chat vira linha e some do texto', () => {
 test('normalização limita a porcentagem e exige diretriz', () => { assert.equal(normalizarLinha({ pct: 250, briefing: 'x' }).pct, 100); assert.equal(normalizarLinha({ pct: 50 }), null); assert.equal(normalizarLinha(LINHA_PADRAO).ativa, true); assert.equal(normalizarLinha({ pct: 0, briefing: 'x' }).ativa, false); });
 // ── v3.760: várias linhas ao mesmo tempo ──
 import { LINHAS_PADRAO, LINHA_OS, normalizarLinhas, linhaDoSlot, linhaDoTema, escolherFuturosMulti, aplicarMudanca } from '../lib/linha-editorial.js';
-import { arteOrganicaSvg, TELAS_OS } from '../lib/arte-organica.js';
+import { arteOrganicaSvg, TELAS_OS, telaParaTexto } from '../lib/arte-organica.js'; import fsT from 'node:fs';
 const LS = normalizarLinhas(LINHAS_PADRAO);
 test('padrão: um terço Barramento, um terço Atlantyx OS (com arte de tela), o resto Playbook', () => {
   assert.deepEqual(LS.map(l => [l.nome.split(' ')[0], l.pct, l.arte || '']), [['Barramento', 33, ''], ['Atlantyx', 34, 'tela']]);
@@ -52,7 +52,8 @@ test('mudança pelo chat: altera a linha de mesmo nome, recusa soma acima de 100
   assert.deepEqual(aplicarMudanca(LS, { desligar: true, nome: 'atlantyx os' }).linhas.map(l => l.nome), [LS[0].nome]); assert.deepEqual(aplicarMudanca(LS, { desligar: true }).linhas, []);
   assert.throws(() => aplicarMudanca(LS, { nome: 'Sem texto', pct: 10 }), /diretriz/); assert.equal(extrairLinha('<linha_editorial nome="Atlantyx OS" pct="0"></linha_editorial>').linha.nome, 'Atlantyx OS'); });
 test('arte "tela": devolve a área da tela dentro da moldura, acima da faixa do QR, para qualquer tamanho de manchete', () => {
-  assert.equal(TELAS_OS.length, 3); const qr = Array.from({ length: 25 }, () => Array(25).fill(true));
+  assert.ok(TELAS_OS.length >= 5); for (const t of TELAS_OS) assert.ok(fsT.existsSync(new URL('../api/fonts/telas/' + t + '.jpg', import.meta.url)), t); const qr = Array.from({ length: 25 }, () => Array(25).fill(true));
   for (const titulo of ['Atlantyx OS', 'Atlantyx OS: **sua empresa inteira** numa tela, com IA', 'Atlantyx OS: ' + 'agentes de IA que executam as rotinas da empresa '.repeat(4)]) for (const q of [qr, null]) {
     const a = arteOrganicaSvg({ layout: 'tela', titulo, qr: q }, { variacao: 1 }); assert.equal(a.layout, 'tela'); assert.ok(a.tela.w === 916 && a.tela.h >= 200 && a.tela.x === 82, JSON.stringify(a.tela)); assert.ok(a.tela.y + a.tela.h <= (q ? 880 : 950), 'não invade o rodapé'); assert.match(a.svg, /tela de demonstração/); }
   assert.equal(arteOrganicaSvg({ layout: 'oferta' }).tela, null); });
+test('a tela da arte acompanha o assunto do post', () => { assert.equal(telaParaTexto('O funil de vendas anda sozinho'), 'os-funil'); assert.equal(telaParaTexto('Fluxo de caixa futuro sob controle'), 'os-caixa'); assert.equal(telaParaTexto('Atlantyx OS: agentes de IA que executam as rotinas'), 'os-inicio'); assert.equal(telaParaTexto('Decisão com os números do dia'), 'os-indicadores'); assert.ok(TELAS_OS.includes(telaParaTexto('texto sem assunto', 7))); assert.ok(TELAS_OS.includes(telaParaTexto(null))); });

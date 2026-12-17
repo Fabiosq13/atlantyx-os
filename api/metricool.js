@@ -716,7 +716,7 @@ Devolva JSON: {"layout":"…", …campos do layout…, "tag":"tema em 2 a 3 pala
   if (!Array.isArray(d.itens) || d.itens.length < 3 || d.itens.some(x => String(x).replace(/\*/g, '').length > 22)) d.itens = ['Vendas', 'Financeiro', 'Operações', 'Atendimento'];
   if (!d.cta || String(d.cta).length > 40) d.cta = 'Receber meu Mapa de Oportunidades';
   // v3.760: post de linha editorial com arte "tela" (ex.: Atlantyx OS) — a arte mostra uma tela de demonstração do sistema em vez do painel ilustrativo
-  if (LT) { const tit = String(d.titulo || ''); d = { ...d, layout: 'tela', tag: 'Atlantyx OS', titulo: /atlantyx\s*os/i.test(tit) && tit.replace(/\*/g, '').length <= 90 ? tit : 'Atlantyx OS: **sua empresa inteira** numa tela, com IA' }; }
+  if (LT) { const tit = String(d.titulo || ''); d = { ...d, layout: 'tela', tag: 'Atlantyx OS', tela_arquivo: (await import('../lib/arte-organica.js')).telaParaTexto(tit + ' ' + String(texto).slice(0, 400), Math.floor(Math.random() * 1000)), titulo: /atlantyx\s*os/i.test(tit) && tit.replace(/\*/g, '').length <= 90 ? tit : 'Atlantyx OS: **sua empresa inteira** numa tela, com IA' }; }
   if (!d.oferta_titulo) d.oferta_titulo = OF.titulo ? '**' + OF.titulo + '**' : '**Mapa de Oportunidades com IA**, grátis';
   d.oferta_sub = _canalOferta(d.oferta_sub || OF.sub || 'por e-mail e WhatsApp em 1 dia útil'); if (d.oferta_sub.length > 58) d.oferta_sub = 'Por e-mail e WhatsApp em 1 dia útil';   // v3.752: se não cabe inteira, vai a frase padrão (antes era cortada no meio)
   const url_qr = lpUrl({ rede, campanha, curto: true });
