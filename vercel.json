@@ -379,6 +379,10 @@
     {
       "path": "/api/todo?cron=cobranca&turno=tarde",
       "schedule": "0 19 * * 1-5"
+    },
+    {
+      "path": "/api/governanca?cron=vigia",
+      "schedule": "*/15 * * * *"
     }
   ],
   "headers": [

@@ -37,7 +37,7 @@
 .gov svg{display:block;width:100%;height:auto;}`;
     document.head.appendChild(st);
   }
-  const ABAS = [['geral', 'Visão geral'], ['inventario', 'Inventário e observabilidade'], ['finops', 'FinOps de IA'], ['seguranca', 'Segurança e acessos'], ['politicas', 'Políticas e aprovações']];
+  const ABAS = [['geral', 'Visão geral'], ['processos', 'Processos'], ['dados', 'Dados'], ['lgpd', 'LGPD'], ['iaresp', 'IA responsável'], ['seguranca', 'Segurança e ameaças'], ['inventario', 'Inventário'], ['finops', 'FinOps de IA'], ['politicas', 'Políticas e alertas'], ['chat', '🤖 IA de Governança']];
   const vz = t => `<div class="gov-vz">${esc(t)}</div>`;
   const tabela = (cab, linhas, vazio) => linhas.length ? `<div class="gov-rol"><table class="gov-t"><thead><tr>${cab.map(c => `<th${c[1] ? ' class="n"' : ''}>${esc(c[0])}</th>`).join('')}</tr></thead><tbody>${linhas.join('')}</tbody></table></div>` : vz(vazio || 'Nada para mostrar.');
 
@@ -51,7 +51,12 @@
       ${tile('Falhas e parados', r.falhas + ' · ' + r.parados, 'falharam · estão parados')}
       ${tile('Gasto de IA no mês', usd(r.gasto_mes), r.orcamento > 0 ? nf(r.pct_orcamento, 1) + '% do orçamento de ' + usd(r.orcamento) : 'sem orçamento definido')}
       ${tile('Postura de segurança', r.postura + '%', D.seguranca.postura.ok + ' de ' + D.seguranca.postura.total + ' checagens em ordem')}
-      ${tile('Aprovações pendentes', r.aprovacoes, r.usuarios_ativos + ' usuário(s) ativo(s)')}</div>
+      ${tile('Aprovações pendentes', r.aprovacoes, r.usuarios_ativos + ' usuário(s) ativo(s)')}
+      ${tile('Processos com problema', (r.processos_problema ?? 0) + ' de ' + (r.processos_total ?? 0), 'erro, parada ou emergência')}
+      ${tile('Dados com sujeira', r.dados_sujos ?? 0, 'cargas e tabelas fora das regras')}
+      ${tile('LGPD', (r.lgpd_nota ?? 0) + '%', 'checagens de adequação em ordem')}
+      ${tile('IA responsável', r.ia_achados ?? 0, 'achados de alucinação, ética ou vazamento (30 dias)')}
+      ${tile('Nível de ameaça', ({ baixo: 'Baixo', moderado: 'Moderado', alto: 'Alto' })[r.ameaca_nivel] || '—', 'acessos negados e tentativas de invasão')}</div>
       <div class="gov-bl"><h3>O que pede atenção agora</h3><div class="sub">Do mais grave ao mais leve. Cada linha diz onde resolver.</div>
         ${D.alertas.length ? D.alertas.map(a => `<div class="gov-al">${selo(NIVEL, a.nivel)}<div>${esc(a.texto)}${a.acao ? `<small>Onde: ${esc(a.acao)}</small>` : ''}</div></div>`).join('') : vz('Nenhum alerta: agentes rodando, gasto dentro do orçamento e checagens de segurança em ordem.')}</div>
       ${D.erros.length ? `<div class="gov-bl"><h3>Leituras que falharam</h3><div class="sub">Estes blocos ficaram incompletos nesta carga.</div>${D.erros.map(e => `<div class="gov-al"><div>${esc(e)}</div></div>`).join('')}</div>` : ''}`;
@@ -109,7 +114,7 @@
   function seguranca(D) {
     const s = D.seguranca, p = s.postura, A = s.acessos, T = S.trilha || s.trilha, t = S.t;
     const op = (v, x, sel) => `<option value="${esc(v)}"${String(sel) === String(v) ? ' selected' : ''}>${esc(x)}</option>`;
-    return `<div class="gov-2"><div class="gov-bl"><h3>Postura: ${p.nota}%</h3><div class="sub">${p.ok} de ${p.total} checagens de configuração em ordem.</div>
+    return (window.GOVX ? GOVX.ameacas(D) : '') + `<div class="gov-2"><div class="gov-bl"><h3>Postura: ${p.nota}%</h3><div class="sub">${p.ok} de ${p.total} checagens de configuração em ordem.</div>
         ${p.itens.map(c => `<div class="gov-al">${c.ok ? '<span style="color:var(--green,#19a974);font-weight:700;">✓ Em ordem</span>' : selo(NIVEL, c.grave ? 'grave' : 'aviso')}<div>${esc(c.nome)}${c.fazer ? `<small>${esc(c.fazer)}</small>` : ''}</div></div>`).join('')}
         <div style="margin-top:10px;"><button class="btn btn-g" onclick="nav('qa')">Abrir o Agente de QA e Segurança</button></div></div>
       <div class="gov-bl"><h3>Integrações conectadas</h3><div class="sub">Mostra só se a chave existe nas variáveis de ambiente. O valor nunca aparece aqui.</div>
@@ -128,7 +133,7 @@
   // ── POLÍTICAS ──
   function politicas(D) {
     const P = D.politicas, e = P.editavel;
-    return `<div class="gov-bl"><h3>Limites que você define</h3><div class="sub">Valem para todo o sistema assim que salvar.${e.em ? ' Última mudança: ' + dh(e.em) + (e.por ? ' por ' + esc(e.por) : '') + '.' : ''}</div>
+    return (window.GOVX ? GOVX.politicaObs(D) : '') + `<div class="gov-bl"><h3>Limites de gasto e de inatividade</h3><div class="sub">Valem para todo o sistema assim que salvar.${e.em ? ' Última mudança: ' + dh(e.em) + (e.por ? ' por ' + esc(e.por) : '') + '.' : ''}</div>
         <div class="gov-form">
           <div><label for="govOrc">Orçamento mensal de IA (US$)</label><input class="fi" id="govOrc" type="number" min="0" step="10" value="${e.orcamento_usd}"><small>0 = sem orçamento (sem alerta e sem teto).</small></div>
           <div><label for="govAl">Avisar ao chegar em (%)</label><input class="fi" id="govAl" type="number" min="10" max="100" step="5" value="${e.alerta_pct}"><small>Vira alerta na Visão geral.</small></div>
@@ -147,7 +152,8 @@
         ${tabela([['Área'], ['Regra'], ['Onde é garantida']], P.fixas.map(r => `<tr><td style="white-space:nowrap;">${esc(r.area)}</td><td>${esc(r.regra)}</td><td style="color:var(--t2);">${esc(r.onde)}</td></tr>`))}</div>`;
   }
   const ACOES_PG = 's1acoessis';
-  const VISTA = { geral, inventario, finops, seguranca, politicas };
+  const X = k => D => window.GOVX ? GOVX[k](D) : vz('Carregando…');
+  const VISTA = { geral, inventario, finops, seguranca, politicas, processos: X('processos'), dados: X('dados'), lgpd: X('lgpd'), iaresp: X('iaresp'), chat: X('chat') };
 
   function desenhar() {
     const box = $('govApp'); if (!box) return; css();
@@ -158,8 +164,9 @@
     else corpo = VISTA[S.aba](S.D) + `<div style="color:var(--t3);font-size:10px;">Lido em ${dh(S.D.gerado_em)}.</div>`;
     box.innerHTML = `<div class="gov">${abas}${corpo}</div>`;
   }
+  function carregarX() { return new Promise(ok => { if (window.GOVX) return ok(); const s = document.createElement('script'); s.src = '/governanca-obs-ui.js?v=' + encodeURIComponent(window.__ATX_BUILD_ID__ || Date.now()); s.onload = ok; s.onerror = () => { s.remove(); ok(); }; document.head.appendChild(s); }); }
   async function abrir(forcar) {
-    desenhar(); if (S.carregando || (S.D && !forcar)) return; S.carregando = true; S.erro = '';
+    desenhar(); if (S.carregando || (S.D && !forcar)) return; S.carregando = true; S.erro = ''; await carregarX();
     try { const d = await api('painel', { mes: S.mes || undefined, dias: S.t.dias }); S.D = d.governanca; S.trilha = null; if (forcar && S.D) nota('Governança atualizada'); }
     catch (e) { S.erro = e.message; if (!S.D) S.D = null; }
     S.carregando = false; desenhar();
@@ -182,5 +189,6 @@
     const bt = $('govSalvar'); if (bt) { bt.disabled = true; bt.textContent = 'Salvando…'; }
     try { await api('politica_salvar', b); nota('Limites salvos'); S.D = null; await abrir(); } catch (e) { nota(e.message, 'error'); if (bt) { bt.disabled = false; bt.textContent = 'Salvar limites'; } }
   }
-  window.GOV = { abrir, aba, filtro, mes, trilha, csv, salvar };
+  // v3.763: ferramentas compartilhadas com as vistas novas (public/governanca-obs-ui.js)
+  window.GOV = { abrir, aba, filtro, mes, trilha, csv, salvar, _h: { $, esc, nota, nf, usd, tok, dh, ha, vz, tabela, selo, SAUDE, NIVEL, api, S, desenhar, recarregar: async () => { S.D = null; S.carregando = false; await abrir(); } } };
 })();

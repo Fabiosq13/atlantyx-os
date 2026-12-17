@@ -1014,7 +1014,7 @@ body.mn2 .topbar #atxUsuario{font-family:Montserrat,sans-serif;font-weight:600;c
     <div class="sbi" onclick="nav('s0assuntos',this)">&#127968; Início · IA central (ATLAS)</div>
     <div class="sbi active" onclick="nav('dash',this)">&#9632; Dashboard <span class="nbx gn">LIVE</span></div>
     <div class="sbi" onclick="nav('s1robos',this)">&#129302; Robôs e custo de IA <span class="nbx gd">admin</span></div>
-    <div class="sbi" onclick="nav('s0governanca',this)">&#128737; Governança de IA <span class="nbx gd">admin</span></div>
+    <div class="sbi" onclick="nav('s0governanca',this)">&#128737; Governança <span class="nbx gd">admin</span></div>
     <div class="sbi" onclick="nav('s0caixa',this)">&#128270; Buscar na caixa de e-mail <span class="nbx gd">nova</span></div>
     <div class="sbi" onclick="nav('s0tv',this)">&#128250; Gestão à vista (TV) <span class="nbx gd">link</span></div>
     <div class="sbi" onclick="nav('s0atv',this)">&#128225; Atlantyx TV &amp; Webinars <span class="nbx gn">ao vivo</span></div>
@@ -3040,7 +3040,7 @@ body.mn2 .topbar #atxUsuario{font-family:Montserrat,sans-serif;font-weight:600;c
   <!-- v3.566: ROBÔS E CUSTO DE IA · public/robos-ui.js · api/s1-intel robos_* · lib/robos.js -->
   <!-- v3.759: GOVERNANÇA DE IA · public/governanca-ui.js · api/governanca.js -->
   <div class="page" id="page-s0governanca">
-    <div class="panel"><div class="ph"><div class="pt">🛡 Governança de IA — observabilidade, FinOps, segurança e políticas</div><span class="tag on">Admin</span></div>
+    <div class="panel"><div class="ph"><div class="pt">🛡 Governança — processos, dados, LGPD, IA responsável, segurança e FinOps</div><span class="tag on">Admin</span></div>
       <div class="pb" id="govApp"><div style="padding:30px;text-align:center;color:var(--t3);font-size:11px;">Carregando…</div></div></div>
   </div>
 
@@ -38192,7 +38192,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.762] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.763] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -38208,7 +38208,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.762';
+window.__ATX_BUILD_ID__ = 'ATX-v3.763';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 // v3.690: vale também depois do login (quando o perfil é aplicado) — só enquanto o usuário ainda não navegou por conta própria
 window._abrirCasa = () => { try { if (window._casaFeita || !/^#?$/.test(location.hash) || !document.getElementById('page-dash')?.classList.contains('active')) return; if (typeof _navHist !== 'undefined' && _navHist.length) return; const d = window._telaCasa ? window._telaCasa() : 's0assuntos'; if (d !== 'dash') { nav(d, document.querySelector('.sbi[onclick*="\'' + d + '\'"]')); if (document.getElementById('page-' + d)?.classList.contains('active')) { window._casaFeita = true; try { _navHist.length = 0; } catch (_) {} } } } catch (_) {} };

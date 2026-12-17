@@ -97,6 +97,14 @@ Fonte única de receita prevista: alimenta extrato futuro, fluxo de 12 meses, pr
   - **FinOps:** lê `ia:uso:*` (custo estimado em US$) por área, origem, modelo e dia; orçamento mensal em `gov:politica`; com "bloquear", a guarda (`lib/qa-guard.js`) recusa chamadas de IA ao atingir o teto (se não conseguir ler, não bloqueia);
   - **Segurança:** usuários e perfis, integrações (só existe/não existe), postura e **trilha de auditoria** (`gov:trilha:AAAA-MM-DD`: hora, usuário, rota:ação; nunca corpo, senha ou IP), gravada pela guarda para ações que mudam algo e por `api/auth.js` para logins;
   - **Políticas:** limites editáveis + regras fixas garantidas pelo código (`REGRAS_FIXAS`) + aprovações do Kanban de Ações do sistema.
+  - **v3.763 (`lib/governanca-obs.js`, `lib/governanca-sensor.js`, `public/governanca-obs-ui.js`):**
+    - **Processos:** fontes (`gov:fontes`, token por fonte) avisam em `POST /api/governanca?ingest=1` (cabeçalho `x-gov-token`); eventos em `gov:proc:<fonte>:<dia>`; a guarda grava o estado de cada rotina agendada em `gov:cron:<caminho>`;
+    - **Dados:** métricas de carga no aviso (linhas, rejeitadas, duplicadas, nulos) + perfil diário das tabelas do próprio banco (`gov:dados:perfil`, só leitura);
+    - **LGPD:** mapa de dado pessoal pelo nome das colunas, atividades de tratamento, pedidos de titulares com prazo e incidentes (`gov:lgpd:*`);
+    - **IA responsável:** a guarda lê o texto de toda chamada de IA e conta tipos sensíveis (`gov:cnt:vaz:*`, nunca o trecho); uma parte das respostas vai para um avaliador (alucinação, ética, vazamento) e o trecho é apagado depois (`gov:ia:aval:<dia>`);
+    - **Ameaças:** acessos negados por rota e por origem embaralhada do dia (`gov:cnt:neg:*`) + regras de força bruta e varredura;
+    - **Alerta ativo:** cron `/api/governanca?cron=vigia` a cada 15 min envia e-mail e Teams (`TEAMS_WEBHOOK_URL`), começa DESLIGADO (`gov:politica_obs`);
+    - **IA de Governança:** chat especialista que lê o retrato da tela (`conversar`).
 
 ## 6. Preferências e decisões do fundador
 - Ele aprova toda decisão da IA que tenha efeito externo. A IA propõe, mostra o porquê e deixa pronto.
