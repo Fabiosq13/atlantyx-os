@@ -359,6 +359,14 @@
       "schedule": "0 18 * * 1-5"
     },
     {
+      "path": "/api/vendas?cron=floresta_voz",
+      "schedule": "0 15 * * 1-5"
+    },
+    {
+      "path": "/api/vendas?cron=floresta_voz",
+      "schedule": "30 19 * * 1-5"
+    },
+    {
       "path": "/api/vendas?cron=iara_retorno",
       "schedule": "25 * * * *"
     },

@@ -1,7 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { criarVoz, dentroDoHorario, tokenWebhook } from '../lib/floresta-voz.js';
 // Fakes em memória; dados sintéticos. Nenhuma chamada real à Retell.
-process.env.RETELL_API_KEY = 'chave-teste'; process.env.RETELL_AGENT_ID = 'agent_teste'; process.env.RETELL_FROM_NUMBER = '+5521999990000';
+process.env.RETELL_MAX_MIN_MES = '120'; process.env.RETELL_API_KEY = 'chave-teste'; process.env.RETELL_AGENT_ID = 'agent_teste'; process.env.RETELL_FROM_NUMBER = '+5521999990000';
 const seg15h = () => new Date('2026-11-16T18:00:00Z'); // segunda 15h em Brasília
 function montar({ cards, optout = [] }) {
   const kvm = {}; const chamadas = []; const resultados = [];
@@ -135,4 +135,18 @@ test('rotina automática sem configuração: não liga e a rodada registra o mot
   try { const V = criarVoz({ floresta: { carregar: async () => ({ cards: [] }) }, getSql: async () => sql, normTelefone: x => x, fetchFn: async () => { throw new Error('não deveria chamar'); }, agora: () => new Date('2026-11-16T13:30:00Z') });
     const r = await V.ligarAuto({ limite: 10 }); assert.match(r.erro, /RETELL_API_KEY/); const S = Object.values(kvm).find(v => v && v.rodadas); assert.match(S.rodadas[0].erro, /RETELL_API_KEY/);
   } finally { process.env.RETELL_API_KEY = guarda; }
+});
+
+// v3.767: sem limite diário (todos os prontos, até 20 por rodada) e leads do vendedor incluídos
+test('sem limite diário: liga para todos os prontos em blocos de 20, inclui o caminho do vendedor e não repete lead no mesmo dia', async () => {
+  const kvm = {}, chamadas = []; const sql = async (strs, ...v) => { const q = strs.join('?'); if (/FROM disparo_optout/i.test(q)) return [{ destino: '5521988880003' }]; if (/SELECT value/i.test(q)) return kvm[v[0]] !== undefined ? [{ value: kvm[v[0]] }] : []; if (/INSERT INTO kv_store/i.test(q)) { kvm[v[0]] = JSON.parse(v[1]); return []; } return []; };
+  const cards = [...Array(26)].map((_, i) => card('c:' + (i + 1), i % 2 ? 'A' : 'B', { nome: 'Lead ' + (i + 1), telefone: '219888800' + String(i).padStart(2, '0'), temperatura: 100 - i })); cards[5].ligacao.tentativas = 3;   // esgotou as tentativas
+  const floresta = { carregar: async () => ({ cards }), ligacaoResultado: async () => ({ feito: [] }) }, norm = x => { const d = String(x || '').replace(/\D/g, ''); return d ? (d.length <= 11 ? '55' + d : d) : null; };
+  const fetchFn = async (url, o) => { chamadas.push(JSON.parse(o.body).to_number); return { ok: true, text: async () => JSON.stringify({ call_id: 'call_' + chamadas.length }) }; };
+  const novo = quando => criarVoz({ floresta, getSql: async () => sql, normTelefone: norm, fetchFn, agora: () => new Date(quando) });
+  const semVend = await novo('2026-11-16T13:30:00Z').ligarAuto({ semLimite: true, incluirVendedor: false, porRodada: 3 }); assert.equal(semVend.feitas, 3); assert.ok(chamadas.length === 3);
+  const r1 = await novo('2026-11-16T13:35:00Z').ligarAuto({ semLimite: true, incluirVendedor: true }); assert.equal(r1.feitas, 20, 'até 20 por rodada'); assert.equal(r1.sem_limite, true);
+  const r2 = await novo('2026-11-16T15:00:00Z').ligarAuto({ semLimite: true, incluirVendedor: true });
+  assert.equal(chamadas.length, 24, '26 leads menos 1 com tentativas esgotadas e 1 que pediu para não receber'); assert.equal(new Set(chamadas).size, 24, 'ninguém recebe duas ligações no mesmo dia'); assert.equal(r2.feitas, 1); assert.ok(!chamadas.includes('+5521988880003'));
+  const r3 = await novo('2026-11-16T18:00:00Z').ligarAuto({ semLimite: true, incluirVendedor: true }); assert.equal(r3.feitas, 0, 'todos já receberam a ligação do dia');
 });
