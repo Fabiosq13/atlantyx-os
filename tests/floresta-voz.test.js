@@ -114,3 +114,25 @@ test('v3.637: "not_connected" é final — não fica "em andamento": sem atender
   await b.V.ligar({ card_ids: ['c:7'], avulso: true }); const s2 = await b.V.sincronizar({ card_id: 'c:7' });
   assert.match(s2.ligacoes[0].erro, /não conectada/); assert.ok(!/andamento/.test(s2.ligacoes[0].erro)); assert.equal(b.resultados.length, 0, 'não inventa resultado');
 });
+
+// v3.766: 10 ligações por dia em duas rodadas (metade de manhã, o restante à tarde), rodada registrada e relatório do dia
+test('rotina automática: manhã faz metade do limite, tarde completa, os dois funis entram e a rodada fica registrada', async () => {
+  const kvm = {}, chamadas = []; const sql = async (strs, ...v) => { const q = strs.join('?'); if (/FROM disparo_optout/i.test(q)) return []; if (/SELECT value/i.test(q)) return kvm[v[0]] !== undefined ? [{ value: kvm[v[0]] }] : []; if (/INSERT INTO kv_store/i.test(q)) { kvm[v[0]] = JSON.parse(v[1]); return []; } return []; };
+  const cards = [...Array(14)].map((_, i) => card('c:' + (i + 1), 'B', { nome: 'Lead ' + (i + 1), telefone: '219888800' + String(i).padStart(2, '0'), temperatura: 100 - i, wx: i >= 11 }));
+  const floresta = { carregar: async () => ({ cards }), ligacaoResultado: async () => ({ feito: [] }) }, norm = x => { const d = String(x || '').replace(/\D/g, ''); return d ? (d.length <= 11 ? '55' + d : d) : null; };
+  const fetchFn = async (url, o) => { chamadas.push(JSON.parse(o.body).to_number); return { ok: true, text: async () => JSON.stringify({ call_id: 'call_' + chamadas.length }) }; };
+  const novo = quando => criarVoz({ floresta, getSql: async () => sql, normTelefone: norm, fetchFn, agora: () => new Date(quando) }), funilDe = c => (c.wx ? 'wx' : 'padrao');
+  const m = await novo('2026-11-16T13:30:00Z').ligarAuto({ limite: 10, funilDe });   // seg 10h30
+  assert.equal(m.feitas, 5); assert.equal(m.limite_rodada, 5); assert.ok(m.resultados.some(r => r.funil === 'wx'), 'o funil WX tem ligação na rodada da manhã');
+  const t = await novo('2026-11-16T18:00:00Z').ligarAuto({ limite: 10, funilDe });   // seg 15h
+  assert.equal(t.feitas, 5); assert.equal(t.hoje, 10); assert.equal(chamadas.length, 10); assert.equal(new Set(chamadas).size, 10, 'ninguém recebe duas ligações no mesmo dia');
+  const S = Object.values(kvm).find(v => v && v.rodadas); assert.equal(S.rodadas.length, 2); assert.equal(S.rodadas[0].hoje, 10);
+  const R = await novo('2026-11-16T18:10:00Z').relatorio({ limite: 10, funilDe }); assert.equal(R.resumo.discadas, 10); assert.equal(R.rodadas.length, 2); assert.equal(R.sem_ligacao.length, 4);
+});
+test('rotina automática sem configuração: não liga e a rodada registra o motivo', async () => {
+  const kvm = {}; const sql = async (strs, ...v) => { const q = strs.join('?'); if (/SELECT value/i.test(q)) return kvm[v[0]] !== undefined ? [{ value: kvm[v[0]] }] : []; if (/INSERT INTO kv_store/i.test(q)) { kvm[v[0]] = JSON.parse(v[1]); return []; } return []; };
+  const guarda = process.env.RETELL_API_KEY; delete process.env.RETELL_API_KEY;
+  try { const V = criarVoz({ floresta: { carregar: async () => ({ cards: [] }) }, getSql: async () => sql, normTelefone: x => x, fetchFn: async () => { throw new Error('não deveria chamar'); }, agora: () => new Date('2026-11-16T13:30:00Z') });
+    const r = await V.ligarAuto({ limite: 10 }); assert.match(r.erro, /RETELL_API_KEY/); const S = Object.values(kvm).find(v => v && v.rodadas); assert.match(S.rodadas[0].erro, /RETELL_API_KEY/);
+  } finally { process.env.RETELL_API_KEY = guarda; }
+});

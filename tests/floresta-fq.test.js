@@ -248,3 +248,9 @@ test('raio-x em memória: lead pronto conta na meta do dia e é liberado', async
   const r = await F.liberarDia({ forcar: true }, 'teste'); assert.equal(r.liberados.length, 1);
   assert.equal((await F.diagnostico({ voz: { ok: true } })).total.whatsapp.feitas, 1);
 });
+
+test('v3.766: ligações automáticas por dia passam a 10; valor salvo antes da versão deixa de valer; o que o fundador salvar depois vale', async () => {
+  const { F } = montar({ contatos: [], cfgInicial: { voz_auto_dia: 3 } });
+  assert.equal((await F.cfgLer()).voz_auto_dia, 10); await F.cfgSalvar({ voz_auto_dia: 6 }); assert.equal((await F.cfgLer()).voz_auto_dia, 6);
+  await F.cfgSalvar({ voz_auto_dia: 0 }); assert.equal((await F.cfgLer()).voz_auto_dia, 0, 'zero continua desligando');
+});
