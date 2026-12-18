@@ -230,3 +230,21 @@ test('v3.700: e-mail da decisão sai pela caixa de vendas em nome do Fabio, só 
   await assert.rejects(() => F.filaEmailEnviar({ id: 'd1' }), /poucos minutos/);
   await assert.rejects(() => F.filaEmailEnviar({ id: 'd2' }), /e-mail válido/);
 });
+
+// v3.765: raio-x das abordagens, registro da liberação e busca automática de telefone
+test('raio-x em memória: sem telefone a fila fica vazia, a causa aparece e a liberação registra o motivo', async () => {
+  const { F, kvm } = montar({ contatos: [{ id: '1', nome: 'Ana', tel: '' }, { id: '2', nome: 'Bia', tel: '' }] }); await ligar(F);
+  const D = await F.diagnostico({ voz: { ok: true, hoje: { padrao: 0, wx: 0 } }, gravar: true });
+  assert.equal(D.total.whatsapp.prontos, 0); assert.ok(D.total.whatsapp.meta > 0); assert.ok(D.causas.some(c => /sem telefone/.test(c)), D.causas.join('|'));
+  assert.match(kvm['vendas:floresta:diag'].texto, /RAIO-X DAS ABORDAGENS/);
+  const r = await F.liberarDia({ forcar: true }, 'teste'); assert.equal(r.liberados.length, 0);
+  const lg = kvm['vendas:floresta:movlog'][0]; assert.match(lg.nome, /Liberação do WhatsApp: 0 lead/); assert.match(lg.nome, /ninguém pronto/);
+  const s = await F.enriquecerAuto({ simular: true }); assert.equal(s.candidatos, 2); assert.equal(s.limite, 15);
+  await F.cfgSalvar({ enriq_auto_dia: 0 }); assert.equal((await F.enriquecerAuto({})).desligado, true);
+});
+test('raio-x em memória: lead pronto conta na meta do dia e é liberado', async () => {
+  const { F } = montar({ contatos: [{ id: '1', nome: 'Ana' }] }); await preparar(F, '1', 2); await ligar(F);
+  const D = await F.diagnostico({ voz: { ok: true } }); assert.equal(D.total.whatsapp.prontos, 1); assert.equal(D.funis.padrao.whatsapp.na_fila, 1);
+  const r = await F.liberarDia({ forcar: true }, 'teste'); assert.equal(r.liberados.length, 1);
+  assert.equal((await F.diagnostico({ voz: { ok: true } })).total.whatsapp.feitas, 1);
+});
