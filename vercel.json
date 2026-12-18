@@ -143,7 +143,7 @@
     "api/prospect-scan.js": {
       "maxDuration": 60
     },
-    "api/s1-strategy.js": {
+    "api/s1-*.js": {
       "maxDuration": 300
     },
     "api/business-plan.js": {
@@ -183,12 +183,6 @@
     },
     "api/decisor-map.js": {
       "maxDuration": 60
-    },
-    "api/s1-data.js": {
-      "maxDuration": 300
-    },
-    "api/s1-intel.js": {
-      "maxDuration": 300
     },
     "api/meeting-schedule.js": {
       "maxDuration": 60
