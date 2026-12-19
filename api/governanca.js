@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import crypto from 'node:crypto';
 import * as O from '../lib/governanca-obs.js';
 import * as SN from '../lib/governanca-sensor.js';
+import { analisarInvasao } from '../lib/governanca-invasao.js';   // v3.779: análise de invasão por etapa
 // api/governanca.js — v3.759 · GOVERNANÇA DE IA (só administrador)
 // POST painel {mes?, dias?}      → os quatro blocos de uma vez: inventário/observabilidade, FinOps, segurança e políticas + alertas
 // POST trilha {dias, usuario?, tipo?, busca?} → trilha de auditoria filtrada
@@ -50,11 +51,16 @@ async function painel({ mes, dias } = {}) {
   const A = G.acessos(acc.usuarios, acc.perfis, { agora, inativoDias: politica.inativo_dias });
   const post = G.postura({ authAtiva: ativa, env: process.env, acc: A, iaLigada: ia ? ia.ligada : undefined, politica });
   const trilha = G.trilhaResumo(eventos), pend = acoes.filter(a => a.status === 'proposta');
-  const obs = await obsLer({ fin, eventosTrilha: eventos, erros, agora });   // v3.763: processos, dados, LGPD, IA responsável, ameaças
+  const obs = await obsLer({ fin, eventosTrilha: eventos, erros, agora });
+  // v3.779: análise de invasão por etapa, sempre sobre 14 dias de trilha (a tela pode estar filtrando menos)
+  const ev14 = (dias || 7) >= 14 ? eventos : await tenta(() => TR.ler(14), eventos, erros, 'trilha de 14 dias');
+  const invasao = analisarInvasao({ trilha: ev14, ameacas: obs.ameacas, usuarios: acc.usuarios, agora, dias: 14 });
+  const alInv = invasao.etapas.flatMap(e => e.achados.filter(a => a.nivel === 'grave').map(a => ({ nivel: 'grave', bloco: 'seguranca', texto: 'Invasão · ' + e.nome + ' — ' + a.titulo + ': ' + a.texto, acao: 'Segurança e ameaças' })));   // v3.763: processos, dados, LGPD, IA responsável, ameaças
   const cont = k => inventario.filter(i => i.tipo === k).length, saude = s => inventario.filter(i => i.saude === s).length;
   return { governanca: { gerado_em: new Date(agora).toISOString(), erros,
     ia: ia ? { ligada: !!ia.ligada, por: ia.por || null, desde: ia.desde || null } : null,
-    alertas: [...obs.ativos.map(a => ({ nivel: a.nivel === 'parada' || a.nivel === 'dados' || a.nivel === 'lgpd' ? 'aviso' : 'grave', bloco: a.nivel, texto: a.titulo + ': ' + a.texto, acao: ({ emergencia: 'Processos', erro: 'Processos', parada: 'Processos', dados: 'Dados', lgpd: 'LGPD', seguranca: 'Segurança → ameaças' })[a.nivel] })), ...G.alertas({ inventario, fin, post, trilha, iaLigada: ia ? ia.ligada : undefined, pendentes: pend.length })].sort((a, b) => ({ grave: 0, aviso: 1, info: 2 })[a.nivel] - ({ grave: 0, aviso: 1, info: 2 })[b.nivel]),
+    invasao,
+    alertas: [...alInv, ...obs.ativos.map(a => ({ nivel: a.nivel === 'parada' || a.nivel === 'dados' || a.nivel === 'lgpd' ? 'aviso' : 'grave', bloco: a.nivel, texto: a.titulo + ': ' + a.texto, acao: ({ emergencia: 'Processos', erro: 'Processos', parada: 'Processos', dados: 'Dados', lgpd: 'LGPD', seguranca: 'Segurança → ameaças' })[a.nivel] })), ...G.alertas({ inventario, fin, post, trilha, iaLigada: ia ? ia.ligada : undefined, pendentes: pend.length })].sort((a, b) => ({ grave: 0, aviso: 1, info: 2 })[a.nivel] - ({ grave: 0, aviso: 1, info: 2 })[b.nivel]),
     processos: obs.processos, dados: obs.dados, lgpd: obs.lgpd, ia_resp: obs.ia_resp, ameacas: obs.ameacas, politica_obs: obs.politica, canais: obs.canais,
     resumo: { agentes: cont('agente'), robos: cont('robo'), rotinas: cont('rotina'), publicados: inventario.filter(i => i.tipo === 'agente' && i.estado === 'publicado').length, falhas: saude('falhou'), parados: saude('parado'),
       gasto_mes: fin.gasto, orcamento: fin.orcamento, pct_orcamento: fin.pct, postura: post.nota, usuarios_ativos: A.ativos, aprovacoes: pend.length,

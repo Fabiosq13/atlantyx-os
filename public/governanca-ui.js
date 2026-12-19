@@ -50,6 +50,7 @@
       ${tile('Agentes publicados', r.publicados + ' de ' + r.agentes, r.robos + ' robôs · ' + r.rotinas + ' rotinas agendadas')}
       ${tile('Falhas e parados', r.falhas + ' · ' + r.parados, 'falharam · estão parados')}
       ${tile('Gasto de IA no mês', usd(r.gasto_mes), r.orcamento > 0 ? nf(r.pct_orcamento, 1) + '% do orçamento de ' + usd(r.orcamento) : 'sem orçamento definido')}
+      ${D.invasao ? tile('Análise de invasão', ({ normal: '● Normal', atencao: '▲ Atenção', ataque_em_curso: '■ Ataque em curso', invasao_provavel: '■ Invasão provável' })[D.invasao.nivel] || '—', D.invasao.graves + ' grave(s) e ' + D.invasao.avisos + ' aviso(s) em 14 dias') : ''}
       ${tile('Postura de segurança', r.postura + '%', D.seguranca.postura.ok + ' de ' + D.seguranca.postura.total + ' checagens em ordem')}
       ${tile('Aprovações pendentes', r.aprovacoes, r.usuarios_ativos + ' usuário(s) ativo(s)')}
       ${tile('Processos com problema', (r.processos_problema ?? 0) + ' de ' + (r.processos_total ?? 0), 'erro, parada ou emergência')}
