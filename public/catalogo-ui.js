@@ -97,7 +97,8 @@
   function abrir(dep, tipo) { if (!pagina()) return; ESTADO.pagina.dep = dep || 'todos'; ESTADO.pagina.tipo = tipo || ''; ESTADO.pagina.q = ''; try { window.nav('s0catalogo', null); } catch (_) {} desenhar('pagina'); try { window.scrollTo(0, 0); } catch (_) {} }
 
   // ── 3) tela principal: o quadro entra logo abaixo dos agentes, e volta sozinho quando o Início é redesenhado ──
-  function home() { const app = document.getElementById('asApp'); if (!app) return; let box = document.getElementById('ctHome');
+  const HOME_LIGADO = false;   // v3.773 (fundador, 19/12): quadro retirado da tela principal; ficam o menu por tipo e a página Departamentos
+  function home() { if (!HOME_LIGADO) return; const app = document.getElementById('asApp'); if (!app) return; let box = document.getElementById('ctHome');
     if (!box) { const esq = app.querySelector('.as-left'); if (!esq || !app.querySelector('.as-hero')) return; const banda = document.createElement('div'); banda.className = 'as-band'; banda.style.marginBottom = '14px'; banda.innerHTML = '<div id="ctHome"></div>';
       const ag = esq.querySelector('.as-band'); if (ag && ag.nextSibling) esq.insertBefore(banda, ag.nextSibling); else esq.appendChild(banda); box = banda.firstChild; }
     if (!box.firstChild) desenhar('home'); }
