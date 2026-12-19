@@ -14,7 +14,7 @@
     ['agente', '🤖', 'Agentes', 'IA que conversa ou executa'], ['analise', '🔎', 'Análises', 'diagnósticos e estudos']];
   const T_NOME = Object.fromEntries(TIPOS.map(t => [t[0], t[2]])), T_ICO = Object.fromEntries(TIPOS.map(t => [t[0], t[1]]));
   // onde o nome engana, o tipo é fixado aqui pela tela
-  const FIXO = { s1robos: 'agente', s0governanca: 'dashboard', s7floresta: 'tela', s2kanban: 'tela', s1central: 'tela', s3agenda: 'tela', s3agendarec: 'tela', s7mapa: 'dashboard', s0ritos: 'tela', s0demandas: 'tela', qa: 'agente', log: 'relatorio' };
+  const FIXO = { s0dirprincipal: 'dashboard', s0dirop: 'dashboard', dash: 'dashboard', s1robos: 'agente', s0governanca: 'dashboard', s7floresta: 'tela', s2kanban: 'tela', s1central: 'tela', s3agenda: 'tela', s3agendarec: 'tela', s7mapa: 'dashboard', s0ritos: 'tela', s0demandas: 'tela', qa: 'agente', log: 'relatorio' };
   const RX = [
     ['agente', /\bagentes?\b|gerente .*\bia\b|rob[oô]|atlas|sala do conselho|sala com conselheiros|time de vendas virtual|whatsapp ia|autocampanha/i],
     ['analise', /an[aá]lis|diagn[oó]stico|raio-x|swot|riscos|cen[aá]rios|concorr[eê]ncia|moat|margem|custo por projeto|tend[eê]ncias|avalia[cç][aã]o 360|qualifica[cç][aã]o bant|dados reais|alavancas/i],
@@ -46,6 +46,7 @@
   const K_MODO = 'atx_menu_modo_v1'; let modo = 'tipo'; try { modo = localStorage.getItem(K_MODO) === 'assunto' ? 'assunto' : 'tipo'; } catch (_) {}
   function agrupar() {
     for (const b of corpos()) {
+      if (b.id === 'gDiretoria') continue;   // v3.774: o grupo Diretoria tem ordem própria (Início, Diretoria, dashboards)
       if (!ORD.has(b)) ORD.set(b, Array.from(b.children).filter(c => !c.classList.contains('mn-grupo-top') && !c.classList.contains('ct-hub') && !c.classList.contains('ct-tipo')));
       b.querySelectorAll(':scope > .ct-tipo').forEach(x => x.remove());
       const orig = ORD.get(b), itens = orig.filter(c => c.classList.contains('sbi') && telaDe(c)), subs = orig.filter(c => c.classList.contains('sg-sub'));
