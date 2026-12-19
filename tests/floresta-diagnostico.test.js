@@ -53,7 +53,7 @@ test('esteira: ligações esgotadas → Abordagem por e-mail, com ou sem e-mail 
   const c = lig(1, { ligacao: { caminho: 'B', tentativas: 3, max: 3 }, email: '' });
   assert.equal(destinoEsteira(c, 1).para, 'abordagem_email'); assert.equal(destinoEsteira(c, 1).falta_email, true); assert.equal(destinoEsteira({ ...c, email: 'pessoa@exemplo.com.br' }, 1).para, 'abordagem_email');
   const P = planoEsteira([c, { ...c, id: 2, email: 'pessoa@exemplo.com.br' }], () => 1); assert.equal(P.congelar.length, 0); assert.equal(P.mover.length, 2);
-  assert.equal(destinoEsteira(lig(3, { ligacao: { caminho: 'B', tentativas: 1, max: 3 }, email: '' }), 9), null, 'ainda dentro dos 15 dias úteis da ligação: fica para receber as ligações');
+  assert.equal(destinoEsteira(lig(3, { ligacao: { caminho: 'B', tentativas: 1, max: 3 }, email: '' }), 5), null, 'ainda dentro dos 5 dias úteis da ligação: fica para receber as ligações');
 });
 test('volta para o WhatsApp: só quem foi ao e-mail por falta de telefone, ganhou telefone e ainda não recebeu o e-mail', () => {
   const c = { id: 9, etapa: 'abordagem_email', telefone: '5521988887777' }, z = { lote: true, esteira: true, motivo: 'sem telefone válido: vai direto para o e-mail' };

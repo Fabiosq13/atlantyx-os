@@ -16,7 +16,7 @@ test('frio qualificado: com pendência sai em 2 dias úteis; sem pendência espe
 });
 test('abordagem telefônica: prazo estourado ou ligações esgotadas → e-mail', () => {
   const l = (t, o = {}) => c({ etapa: 'ligacao', ligacao: { tentativas: t, max: 4, sla: 7 }, ...o });
-  assert.equal(destinoEsteira(l(0), 7), null, 'ainda no prazo'); assert.equal(destinoEsteira(l(0), 15), null, 'v3.768: 15 dias úteis na ligação antes de desistir'); assert.match(destinoEsteira(l(0), 16).motivo, /0 de 4 ligações/);
+  assert.equal(destinoEsteira(l(0), 4), null, 'ainda no prazo'); assert.equal(destinoEsteira(l(0), 5), null, 'v3.770: 5 dias úteis na ligação antes de desistir'); assert.match(destinoEsteira(l(0), 6).motivo, /0 de 4 ligações/); assert.match(destinoEsteira(l(0), 6).motivo, /prazo 5/);
   assert.equal(destinoEsteira(l(0, { ligacao: { tentativas: 0, max: 3, auto: true } }), 8), null, 'v3.768: quem veio sozinho do WhatsApp não sai da ligação com 5 dias contados desde o WhatsApp'); assert.equal(destinoEsteira(l(3, { ligacao: { tentativas: 3, max: 3 }, email: '' }), 1).para, 'abordagem_email', 'esgotou sem e-mail: vai para o e-mail, não congela');
   assert.equal(destinoEsteira(l(1, { nivel: 2, toques: [1, 2, 3, 4] }), 1).para, 'abordagem_email', 'máximo de contatos do nível'); assert.equal(destinoEsteira(l(1, { nivel: 1, toques: [1, 2, 3, 4] }), 1), null, 'nível 1 tem 5 contatos'); assert.match(destinoEsteira(l(4), 2).motivo, /4 ligações sem resultado/);
   assert.equal(destinoEsteira(l(0, { respondeu_whats: true }), 20).fica, true, 'quem respondeu no WhatsApp precisa de gente'); assert.equal(destinoEsteira(l(0, { iara_desfecho: 'nao_e_a_pessoa' }), 20).fica, true);
