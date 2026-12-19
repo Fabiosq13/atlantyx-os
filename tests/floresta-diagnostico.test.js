@@ -49,11 +49,11 @@ test('reserva por funil: os dois funis entram no limite do dia', () => {
   assert.ok(o.some(c => c.wx), 'o funil WX tem pelo menos uma vaga'); assert.equal(o.filter(c => !c.wx).length, 3); assert.equal(o[0].id, 1);
   assert.deepEqual(ordenarComReserva(fila.slice(0, 3), funilDe, 4).map(c => c.id), [1, 2, 3], 'um funil só: ordem intacta');
 });
-test('esteira: ligações esgotadas sem e-mail → Congelado; com e-mail → Abordagem por e-mail', () => {
+test('esteira: ligações esgotadas → Abordagem por e-mail, com ou sem e-mail cadastrado (v3.768: não congela)', () => {
   const c = lig(1, { ligacao: { caminho: 'B', tentativas: 3, max: 3 }, email: '' });
-  assert.equal(destinoEsteira(c, 1).para, 'congelado'); assert.equal(destinoEsteira({ ...c, email: 'pessoa@exemplo.com.br' }, 1).para, 'abordagem_email');
-  const P = planoEsteira([c, { ...c, id: 2, email: 'pessoa@exemplo.com.br' }], () => 1); assert.equal(P.congelar.length, 1); assert.equal(P.mover.length, 1);
-  assert.equal(destinoEsteira(lig(3, { ligacao: { caminho: 'B', tentativas: 1, max: 3 }, email: '' }), 9).sem_email, true, 'prazo vencido sem esgotar ligações não congela');
+  assert.equal(destinoEsteira(c, 1).para, 'abordagem_email'); assert.equal(destinoEsteira(c, 1).falta_email, true); assert.equal(destinoEsteira({ ...c, email: 'pessoa@exemplo.com.br' }, 1).para, 'abordagem_email');
+  const P = planoEsteira([c, { ...c, id: 2, email: 'pessoa@exemplo.com.br' }], () => 1); assert.equal(P.congelar.length, 0); assert.equal(P.mover.length, 2);
+  assert.equal(destinoEsteira(lig(3, { ligacao: { caminho: 'B', tentativas: 1, max: 3 }, email: '' }), 9), null, 'ainda dentro dos 15 dias úteis da ligação: fica para receber as ligações');
 });
 test('volta para o WhatsApp: só quem foi ao e-mail por falta de telefone, ganhou telefone e ainda não recebeu o e-mail', () => {
   const c = { id: 9, etapa: 'abordagem_email', telefone: '5521988887777' }, z = { lote: true, esteira: true, motivo: 'sem telefone válido: vai direto para o e-mail' };

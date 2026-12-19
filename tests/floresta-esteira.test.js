@@ -16,7 +16,9 @@ test('frio qualificado: com pendência sai em 2 dias úteis; sem pendência espe
 });
 test('abordagem telefônica: prazo estourado ou ligações esgotadas → e-mail', () => {
   const l = (t, o = {}) => c({ etapa: 'ligacao', ligacao: { tentativas: t, max: 4, sla: 7 }, ...o });
-  assert.equal(destinoEsteira(l(0), 7), null, 'ainda no prazo'); assert.match(destinoEsteira(l(0), 8).motivo, /0 de 4 ligações/); assert.match(destinoEsteira(l(4), 2).motivo, /4 ligações sem resultado/);
+  assert.equal(destinoEsteira(l(0), 7), null, 'ainda no prazo'); assert.equal(destinoEsteira(l(0), 15), null, 'v3.768: 15 dias úteis na ligação antes de desistir'); assert.match(destinoEsteira(l(0), 16).motivo, /0 de 4 ligações/);
+  assert.equal(destinoEsteira(l(0, { ligacao: { tentativas: 0, max: 3, auto: true } }), 8), null, 'v3.768: quem veio sozinho do WhatsApp não sai da ligação com 5 dias contados desde o WhatsApp'); assert.equal(destinoEsteira(l(3, { ligacao: { tentativas: 3, max: 3 }, email: '' }), 1).para, 'abordagem_email', 'esgotou sem e-mail: vai para o e-mail, não congela');
+  assert.equal(destinoEsteira(l(1, { nivel: 2, toques: [1, 2, 3, 4] }), 1).para, 'abordagem_email', 'máximo de contatos do nível'); assert.equal(destinoEsteira(l(1, { nivel: 1, toques: [1, 2, 3, 4] }), 1), null, 'nível 1 tem 5 contatos'); assert.match(destinoEsteira(l(4), 2).motivo, /4 ligações sem resultado/);
   assert.equal(destinoEsteira(l(0, { respondeu_whats: true }), 20).fica, true, 'quem respondeu no WhatsApp precisa de gente'); assert.equal(destinoEsteira(l(0, { iara_desfecho: 'nao_e_a_pessoa' }), 20).fica, true);
   assert.equal(destinoEsteira(l(0, { manual: { para: 'ligacao' } }), 20).fica, true, 'posição manual do fundador é respeitada');
 });
@@ -75,4 +77,13 @@ test('v3.751: limite do WhatsApp em rampa — 15 no primeiro dia, +5 por dia út
 test('v3.751: cada uma das 3 liberações solta só a sua parte do limite', () => {
   assert.equal(cotaDaTentativa(40, 1, 3, 0), 14); assert.equal(cotaDaTentativa(40, 2, 3, 14), 13); assert.equal(cotaDaTentativa(40, 3, 3, 27), 13);
   assert.equal(cotaDaTentativa(40, 2, 3, 0), 27, 'se a 1ª não liberou ninguém, a 2ª recupera'); assert.equal(cotaDaTentativa(5, 1, 3, 0), 5, 'limite pequeno sai de uma vez'); assert.equal(cotaDaTentativa(40, 3, 3, 40), 0);
+});
+
+test('v3.768: o máximo de contatos da esteira é o mesmo da cadência', async () => {
+  const { MAX_TOQUES } = await import('../lib/floresta-cadencia.js'), { MAX_CONTATOS } = await import('../lib/floresta-esteira.js'); assert.deepEqual(MAX_CONTATOS, MAX_TOQUES);
+});
+test('v3.768: volta para a ligação quem saiu só por prazo, tem telefone e ainda não recebeu o e-mail', async () => {
+  const { voltaParaLigacao } = await import('../lib/floresta-esteira.js'); const k = { id: 1, etapa: 'abordagem_email', telefone: '5521988887777' }, z = { lote: true, esteira: true, motivo: '6 dias úteis na Abordagem telefônica (prazo 5) com 0 de 3 ligações feitas' };
+  assert.equal(voltaParaLigacao(k, z, null), true); assert.equal(voltaParaLigacao(k, z, { enviado: true }), false); assert.equal(voltaParaLigacao(k, z, null, true), false);
+  assert.equal(voltaParaLigacao(k, { ...z, motivo: '3 ligações sem resultado (limite 3)' }, null), false, 'quem esgotou as ligações fica no e-mail'); assert.equal(voltaParaLigacao({ ...k, telefone: '' }, z, null), false);
 });
