@@ -10,6 +10,8 @@
     const d = await r.json().catch(() => ({ success: false, error: r.status === 504 ? 'Demorou demais — tente de novo' : 'HTTP ' + r.status }));
     if (d.success === false || !r.ok) throw new Error(d.error || 'falha'); return d;
   }
+  // v3.776: aba Diretoria logo depois do Início (abre a tela de Diretoria; só aparece para quem tem a tela liberada)
+  const abaDir = () => { try { return window.DIRETORIA && (typeof window._telaPermitida !== 'function' || window._telaPermitida('s0diretoria')) ? '<button class="as-tab" onclick="DIRETORIA.abrir()">🏛 Diretoria</button>' : ''; } catch (_) { return ''; } };
   const TABS = ['comercial', 'vendas', 'marketing', 'financeiro', 'projetos', 'estrategia', 'pessoas', 'juridico', 'dados', 'produtos', 'atendimento', 'desenvolvimento', 'email', 'dashboards', 'integracoes'];   // v3.578: todas as áreas de atuação do menu
   const ICO = { comercial: '🤝', marketing: '📣', financeiro: '💰', projetos: '🗂️', estrategia: '🧭', integracoes: '🔌', pessoas: '👥', juridico: '⚖️', dados: '🗄️', produtos: '📦' };
   Object.assign(ICO, { atendimento: '🎧', desenvolvimento: '🛠️', email: '📬', dashboards: '📊' });
@@ -86,7 +88,7 @@
     const ordE = { publicado: 0, teste: 1, rascunho: 2 }, AG = S.itens.filter(i => i.tipo === 'agente' && i.estado in ordE).sort((a, b) => ordE[a.estado] - ordE[b.estado] || String(b.atualizado_em || b.criado_em).localeCompare(String(a.atualizado_em || a.criado_em)));   // v3.741
     const nTodo = (S.acoes || []).filter(x => x.tipo === 'todo' && x.status === 'proposta').length;
     const F = feedItens(), prec = F.filter(x => x.fixo), outros = Object.keys(S.cat.assuntos).filter(k => !TABS.includes(k)), hoje = new Date().toISOString().slice(0, 10), deHoje = F.filter(x => String(x.em).slice(0, 10) === hoje).length;
-    box.innerHTML = '<div class="as-tabs"><button class="as-tab on" onclick="ASSUNTOS.trocar(\'\')">🏠 Início</button>' + TABS.filter(k => S.cat.assuntos[k]).map(k => '<button class="as-tab" onclick="ASSUNTOS.trocar(\'' + k + '\')">' + (ICO[k] || '📁') + ' ' + esc(nomeA(k)) + '</button>').join('')
+    box.innerHTML = '<div class="as-tabs"><button class="as-tab on" onclick="ASSUNTOS.trocar(\'\')">🏠 Início</button>' + abaDir() + TABS.filter(k => S.cat.assuntos[k]).map(k => '<button class="as-tab" onclick="ASSUNTOS.trocar(\'' + k + '\')">' + (ICO[k] || '📁') + ' ' + esc(nomeA(k)) + '</button>').join('')
       + '<select class="as-more" onchange="if(this.value)ASSUNTOS.trocar(this.value)"><option value="">Mais assuntos ▾</option>' + outros.map(k => '<option value="' + k + '">' + esc(nomeA(k)) + '</option>').join('') + '</select></div>'
       + '<div class="as-hero"><div class="as-orb"></div><div><h1>Atlantyx OS: <b>' + (prec.length ? prec.length + ' item(ns) esperando a sua decisão' : 'nada esperando a sua decisão') + '</b>.</h1>'
       + '<div class="as-kp"><div><small>Precisam de você</small><b>' + prec.length + '</b></div><div><small>Movimentos hoje</small><b>' + deHoje + '</b></div><div><small>No feed</small><b>' + F.length + '</b></div><div><small>Assuntos</small><b>' + Object.keys(S.cat.assuntos).length + '</b></div></div></div></div>'
@@ -113,7 +115,7 @@
     const pub = S.itens.filter(i => i.estado === 'publicado'), at = S.atividade || {};
     const prec = []; aprov.forEach(i => prec.push([i, 'Pedido de aprovação: ' + i.titulo, 'Quem pediu: ' + esc(i.criado_por) + '. Revise e publique ou devolva.', 'Revisar']));
     meus.filter(i => i.estado === 'rascunho' && !aprov.includes(i)).slice(0, 3).forEach(i => prec.push([i, 'Rascunho seu: ' + i.titulo, 'Só você vê. Teste e publique quando estiver bom.', 'Abrir']));
-    box.innerHTML = '<div class="as-tabs"><button class="as-tab" onclick="ASSUNTOS.trocar(\'\')">🏠 Início</button>' + TABS.filter(k => S.cat.assuntos[k]).map(k => '<button class="as-tab' + (k === S.assunto ? ' on' : '') + '" onclick="ASSUNTOS.trocar(\'' + k + '\')">' + (ICO[k] || '📁') + ' ' + esc(nomeA(k)) + '</button>').join('')
+    box.innerHTML = '<div class="as-tabs"><button class="as-tab" onclick="ASSUNTOS.trocar(\'\')">🏠 Início</button>' + abaDir() + TABS.filter(k => S.cat.assuntos[k]).map(k => '<button class="as-tab' + (k === S.assunto ? ' on' : '') + '" onclick="ASSUNTOS.trocar(\'' + k + '\')">' + (ICO[k] || '📁') + ' ' + esc(nomeA(k)) + '</button>').join('')
       + '<select class="as-more" onchange="if(this.value)ASSUNTOS.trocar(this.value)"><option value="">Mais assuntos ▾</option>' + outros.map(k => '<option value="' + k + '"' + (k === S.assunto ? ' selected' : '') + '>' + esc(nomeA(k)) + '</option>').join('') + '</select></div>'
       + '<div class="as-hero"><div class="as-orb"></div><div><h1>' + esc(nomeA(S.assunto)) + ': <b>' + (pub.length ? pub.length + ' publicado(s)' : S.itens.length ? S.itens.length + ' item(ns) ainda não publicado(s)' : 'nada criado ainda') + '</b>' + (S.aguardando ? ' e <mark>' + S.aguardando + ' aguardando sua aprovação</mark>' : '') + '.</h1>'
       + '<div class="as-kp"><div><small>Publicados</small><b>' + pub.length + '</b></div><div><small>Em teste</small><b>' + S.itens.filter(i => i.estado === 'teste').length + '</b></div><div><small>Rascunhos</small><b>' + S.itens.filter(i => i.estado === 'rascunho').length + '</b></div><div><small>Criados hoje</small><b>' + (at.hoje || 0) + '</b></div></div></div></div>'
