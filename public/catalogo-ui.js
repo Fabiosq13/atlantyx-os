@@ -104,7 +104,26 @@
     if (!box) { const esq = app.querySelector('.as-left'); if (!esq || !app.querySelector('.as-hero')) return; const banda = document.createElement('div'); banda.className = 'as-band'; banda.style.marginBottom = '14px'; banda.innerHTML = '<div id="ctHome"></div>';
       const ag = esq.querySelector('.as-band'); if (ag && ag.nextSibling) esq.insertBefore(banda, ag.nextSibling); else esq.appendChild(banda); box = banda.firstChild; }
     if (!box.firstChild) desenhar('home'); }
-  let tH = null; const agHome = () => { clearTimeout(tH); tH = setTimeout(() => { try { home(); } catch (_) {} }, 150); };
+  // v3.777 (fundador, 19/12): no Início, no mesmo desenho da faixa de Agentes — Dashboards (primeira da tela), Agentes, Relatórios e Telas;
+  // os cartões de cada faixa correm na HORIZONTAL (carrossel), não descem a tela.
+  const FAIXAS = [['dashboard', '📊 Dashboards — todos, de todas as áreas', 'antes'], ['relatorio', '📄 Relatórios — todos, de todas as áreas', 'depois'], ['tela', '🖥 Telas — todas, de todas as áreas', 'depois']];
+  function faixaHtml(tipo, titulo) { const vistos = new Set(), L = departamentos().flatMap(d => d.itens.filter(i => i.tipo === tipo).map(i => ({ ...i, dep: d }))).filter(i => !vistos.has(i.tela) && vistos.add(i.tela));
+    if (!L.length) return '';
+    return '<div class="as-bh ct-fh"><span>' + titulo + ' <span class="c">' + L.length + '</span></span><span class="ct-setas"><button type="button" data-ct-rolar="-1" aria-label="Anteriores">‹</button><button type="button" data-ct-rolar="1" aria-label="Próximos">›</button></span></div>'
+      + '<div class="as-mini ct-carr" tabindex="0" role="list" aria-label="' + E(T_NOME[tipo]) + '">' + L.map(i => '<div class="m" role="listitem" tabindex="0" data-ct-tela="' + E(i.tela) + '" title="Abrir ' + E(i.nome) + '"><div class="tp">' + E(i.dep.icone) + ' ' + E(i.dep.nome) + '</div><b>' + E((i.icone ? i.icone + ' ' : '') + i.nome) + '</b><small>' + E(i.assunto && i.assunto !== i.dep.nome ? i.assunto : T_NOME[tipo].replace(/s$/, '')) + '</small></div>').join('') + '</div>'; }
+  function faixas() { const app = document.getElementById('asApp'); if (!app || !app.querySelector('.as-hero')) return; const esq = app.querySelector('.as-left'); if (!esq) return;
+    esq.querySelectorAll(':scope > .ct-faixa').forEach(x => x.remove());
+    const ag = esq.querySelector(':scope > .as-band'); if (!ag) return;
+    // a faixa de Agentes ganha o mesmo carrossel e as mesmas setas
+    ag.classList.add('ct-ag'); const mini = ag.querySelector('.as-mini'); if (mini) { mini.classList.add('ct-carr'); mini.tabIndex = 0; const bh = ag.querySelector('.as-bh'); if (bh && !bh.querySelector('.ct-setas')) { bh.classList.add('ct-fh'); const t = document.createElement('span'); while (bh.firstChild) t.appendChild(bh.firstChild); bh.appendChild(t); bh.insertAdjacentHTML('beforeend', '<span class="ct-setas"><button type="button" data-ct-rolar="-1" aria-label="Anteriores">‹</button><button type="button" data-ct-rolar="1" aria-label="Próximos">›</button></span>'); } }
+    let ref = ag;
+    for (const [tipo, titulo, onde] of FAIXAS) { const h = faixaHtml(tipo, titulo); if (!h) continue; const b = document.createElement('div'); b.className = 'as-band ct-faixa'; b.style.marginBottom = '14px'; b.dataset.tipo = tipo; b.innerHTML = h;
+      if (onde === 'antes') esq.insertBefore(b, ag); else { esq.insertBefore(b, ref.nextSibling); ref = b; } }
+    if (!esq._ctFaixas) { esq._ctFaixas = true;
+      const abre = el => { const t = el.dataset.ctTela, alvo = departamentos().flatMap(d => d.itens).find(i => i.tela === t); if (alvo) alvo.el.click(); };
+      esq.addEventListener('click', e => { const r = e.target.closest('[data-ct-rolar]'); if (r) { const c = r.closest('.as-band').querySelector('.ct-carr'); if (c) c.scrollBy({ left: Number(r.dataset.ctRolar) * Math.max(240, c.clientWidth * .85), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return; } const m = e.target.closest('[data-ct-tela]'); if (m) abre(m); });
+      esq.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.ctTela) { e.preventDefault(); abre(e.target); } }); } }
+  let tH = null; const agHome = () => { clearTimeout(tH); tH = setTimeout(() => { try { home(); } catch (_) {} try { faixas(); } catch (_) {} }, 150); };
   try { const app = document.getElementById('asApp'); if (app) new MutationObserver(agHome).observe(app, { childList: true }); } catch (_) {}
 
   // estilos (cores herdadas: claras no Início, do tema nas demais telas)
@@ -115,6 +134,12 @@
 .ct-modo{display:flex;align-items:center;gap:6px;padding:6px 14px 2px;font-size:10px;color:var(--t3,#7d8b95)}.ct-modo button{font:inherit;color:inherit;background:none;border:1px solid var(--bd,#334);border-radius:20px;padding:2px 9px;cursor:pointer}.ct-modo button.on{background:var(--cy,#00c4cc);border-color:var(--cy,#00c4cc);color:#04222a;font-weight:700}
 .ct{--c-ink:var(--ink,var(--t1,#e6edf2));--c-mut:var(--mut,var(--t2,#b8c4cc));--c-line:var(--line,var(--bd,#2a3a44));--c-card:var(--ct-card,var(--bg2,#101a22));--c-pet:var(--pet,var(--cy,#00c4cc));color:var(--c-ink);font-family:inherit}
 #ctHome{--ct-card:#fff}#ctApp{padding:6px 2px 30px}
+#asApp .as-left{min-width:0}#asApp .as-left > .as-band{min-width:0;max-width:100%;overflow:hidden}
+#asApp .as-mini.ct-carr{display:flex!important;flex-wrap:nowrap;gap:10px;overflow-x:auto;overflow-y:hidden;padding:2px 2px 10px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;grid-template-columns:none}
+#asApp .as-mini.ct-carr > .m{flex:0 0 min(78vw,270px);scroll-snap-align:start;margin:0;cursor:pointer}
+#asApp .as-mini.ct-carr > .m:focus-visible,#asApp .ct-carr:focus-visible{outline:2px solid #056f84;outline-offset:2px}
+#asApp .ct-fh{display:flex;justify-content:space-between;align-items:center;gap:10px}.ct-setas{display:flex;gap:6px;flex-shrink:0}
+.ct-setas button{font:inherit;font-size:16px;line-height:1;width:30px;height:30px;border-radius:50%;border:1px solid #DCE8EB;background:#fff;color:#0b1f28;cursor:pointer}.ct-setas button:hover,.ct-setas button:focus-visible{background:#EEF8FA;outline:none;border-color:#056f84}
 .ct-topo{display:flex;gap:12px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;margin-bottom:10px}.ct-tit{font-weight:700;font-size:15px}.ct-sub{font-size:11px;color:var(--c-mut);margin-top:2px}
 .ct-busca{font:inherit;font-size:12px;padding:7px 11px;border-radius:8px;border:1px solid var(--c-line);background:var(--c-card);color:var(--c-ink);min-width:200px;max-width:100%}
 .ct-chips,.ct-tipos{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
@@ -133,7 +158,7 @@
 
   try { agrupar(); } catch (e) { console.warn('[catálogo] não agrupou o menu:', e.message); }
   // o controle de acesso esconde telas depois do login: refaz os títulos de tipo e o quadro
-  const ac = window._acessoAplicar; if (typeof ac === 'function') window._acessoAplicar = function () { const r = ac.apply(this, arguments); setTimeout(() => { try { cabecalhos(); const h = document.getElementById('ctHome'); if (h) desenhar('home'); if (document.getElementById('ctApp')) desenhar('pagina'); } catch (_) {} }, 50); return r; };
+  const ac = window._acessoAplicar; if (typeof ac === 'function') window._acessoAplicar = function () { const r = ac.apply(this, arguments); setTimeout(() => { try { cabecalhos(); faixas(); const h = document.getElementById('ctHome'); if (h) desenhar('home'); if (document.getElementById('ctApp')) desenhar('pagina'); } catch (_) {} }, 50); return r; };
   agHome();
   window.CATALOGO = { redesenhar: () => { if (document.getElementById('ctApp')) desenhar('pagina'); }, abrir, home, agrupar, modo: trocarModo, tipoDe, departamentos: () => departamentos().map(d => ({ id: d.id, nome: d.nome, itens: d.itens.map(i => ({ tela: i.tela, nome: i.nome, tipo: i.tipo, assunto: i.assunto })) })) };
 })();
