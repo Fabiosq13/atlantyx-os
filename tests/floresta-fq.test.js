@@ -239,7 +239,7 @@ test('raio-x em memória: sem telefone a fila fica vazia, a causa aparece e a li
   assert.match(kvm['vendas:floresta:diag'].texto, /RAIO-X DAS ABORDAGENS/);
   const r = await F.liberarDia({ forcar: true }, 'teste'); assert.equal(r.liberados.length, 0);
   const lg = kvm['vendas:floresta:movlog'][0]; assert.match(lg.nome, /Liberação do WhatsApp: 0 lead/); assert.match(lg.nome, /ninguém pronto/);
-  const s = await F.enriquecerAuto({ simular: true }); assert.equal(s.candidatos, 2); assert.equal(s.limite, 15);
+  const s = await F.enriquecerAuto({ simular: true }); assert.equal(s.candidatos, 2); assert.equal(s.limite, 10);   // v3.769: 10 por dia
   await F.cfgSalvar({ enriq_auto_dia: 0 }); assert.equal((await F.enriquecerAuto({})).desligado, true);
 });
 test('raio-x em memória: lead pronto conta na meta do dia e é liberado', async () => {

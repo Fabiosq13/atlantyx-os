@@ -37,14 +37,18 @@ test('plano: soma por etapa e separa quem não tem e-mail', () => {
 
 // v3.747 e v3.747 — prazos pedidos pelo fundador em 14/12
 import { frioParaQualificar, prontoParaWhats, pendenciasDuras } from '../lib/floresta-esteira.js';
-test('sem telefone vai direto para o e-mail, em qualquer etapa antes dele, sem esperar prazo', () => {
-  for (const e of ['frio', 'frio_qualificado', 'iara', 'ligacao']) assert.equal(destinoEsteira(c({ etapa: e, telefone: '' }), 0).para, 'abordagem_email', e);
-  assert.equal(destinoEsteira(c({ telefone: '', email: '' }), 0).sem_email, true); assert.equal(destinoEsteira(c({ telefone: '1234' }), 0).para, 'abordagem_email', 'telefone inválido conta como sem telefone');
+test('v3.769: sem telefone sobe para o Frio qualificado, o Apollo tenta e só depois vai para o e-mail; no WhatsApp e na ligação vai direto', () => {
+  for (const e of ['iara', 'ligacao']) assert.equal(destinoEsteira(c({ etapa: e, telefone: '' }), 0).para, 'abordagem_email', e);
+  assert.equal(destinoEsteira(c({ etapa: 'frio', telefone: '' }), 0), null, 'Contato frio sem telefone espera a qualificação'); assert.equal(destinoEsteira(c({ etapa: 'frio_qualificado', telefone: '' }), 1), null, 'aguarda o Apollo');
+  const t = Date.parse('2026-12-21T15:00:00Z'), fqs = o => c({ etapa: 'frio_qualificado', telefone: '', ...o });
+  assert.equal(destinoEsteira(fqs(), 1, { apolloEm: '2026-12-21T14:00:00Z', agoraMs: t }), null, 'pedido há 1 h: ainda espera o número chegar');
+  assert.match(destinoEsteira(fqs(), 1, { apolloEm: '2026-12-21T12:00:00Z', agoraMs: t }).motivo, /Apollo não encontrou telefone/); assert.equal(destinoEsteira(fqs({ email: '' }), 1, { apolloEm: '2026-12-21T12:00:00Z', agoraMs: t }).sem_email, true);
+  assert.equal(destinoEsteira(fqs(), 10).para, 'abordagem_email', 'trava de segurança: 10 dias úteis sem o Apollo responder'); assert.equal(destinoEsteira(c({ etapa: 'iara', telefone: '1234' }), 0).para, 'abordagem_email', 'telefone inválido conta como sem telefone');
 });
-test('Contato frio com telefone sobe para o Frio qualificado em 12 horas', () => {
+test('v3.769: Contato frio sobe para o Frio qualificado em 1 hora, com ou sem telefone', () => {
   const agora = Date.parse('2026-12-14T15:00:00Z'), ha = h => new Date(agora - h * 3600000).toISOString();
-  assert.equal(frioParaQualificar(c({ desde: ha(12) }), agora), true); assert.equal(frioParaQualificar(c({ desde: ha(11.5) }), agora), false);
-  assert.equal(frioParaQualificar(c({ desde: ha(40), telefone: '' }), agora), false, 'sem telefone não passa pelo Frio qualificado');
+  assert.equal(frioParaQualificar(c({ desde: ha(1) }), agora), true); assert.equal(frioParaQualificar(c({ desde: ha(0.5) }), agora), false);
+  assert.equal(frioParaQualificar(c({ desde: ha(40), telefone: '' }), agora), true, 'sem telefone também sobe: o Apollo busca o número no Frio qualificado');
   assert.equal(frioParaQualificar(c({ desde: ha(40), nivel: 0 }), agora), false); assert.equal(frioParaQualificar(c({ desde: ha(40), tipo: 'negocio' }), agora), false);
   assert.equal(frioParaQualificar(c({ desde: ha(40) }), agora, { excluido: true }), false); assert.equal(frioParaQualificar(c({ desde: ha(40), etapa: 'abordado' }), agora), false);
 });
