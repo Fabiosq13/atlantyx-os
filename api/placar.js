@@ -4,6 +4,7 @@
 // Ações: status · catalogo · metas_salvar (só admin) · manual_registrar · acao_salvar · acao_listar · acao_revisar · snapshot (cron) · log_listar
 import { comGuarda } from '../lib/qa-guard.js';
 import { montarIndicador, resumoPlacar, exigeAcao, validarAcao, paraTv } from '../lib/placar-calc.js';
+import { salvarNaLista, excluirDaLista, paraTela } from '../lib/painel-bi.js';   // v3.775: cartões de relatórios Power BI por departamento
 
 const CACHE_MS = 5 * 60000;
 let _sql = null;
@@ -149,6 +150,12 @@ async function handler(req, res) {
       acao_revisar: async () => { const st = ['fechada', 'mantida', 'replanejada']; if (!st.includes(p.status)) throw new Error('Status: ' + st.join(', ')); const L = (await kv('placar:acoes')) || [], a = L.find(x => x.id === p.id); if (!a) throw new Error('ação não encontrada');
         if (p.status === 'replanejada') { const e = validarAcao({ ...a, prazo: p.prazo, dono: p.dono || a.dono }); if (e) throw new Error(e); a.prazo = p.prazo; a.dono = tx(p.dono || a.dono, 60); a.status = 'aberta'; a.replanejada = (a.replanejada || 0) + 1; } else a.status = p.status === 'mantida' ? 'aberta' : 'fechada';
         a.revisada_em = new Date().toISOString(); a.revisao = p.status; await kv('placar:acoes', L); await kv('placar:cache:' + ano, null); return { ok: true, acao: a }; },
+      // v3.775: cartões de relatórios Power BI por departamento (kv 'painel_bi:cartoes'). Todos leem; só o administrador cadastra, edita e exclui.
+      bi_listar: async () => ({ cartoes: paraTela(await kv('painel_bi:cartoes')), pode_editar: !!(req.sessao?.admin || !req.sessao) }),
+      bi_salvar: async () => { if (req.sessao && !req.sessao.admin) throw new Error('Só o administrador cadastra relatórios do Power BI.'); const r = salvarNaLista(await kv('painel_bi:cartoes'), p, { por: quem(req) }); if (r.erro) throw new Error(r.erro);
+        await kv('painel_bi:cartoes', r.lista); await logar(quem(req), 'power_bi:' + (p.id ? 'editar' : 'criar'), null, { id: r.cartao.id, titulo: r.cartao.titulo, dep: r.cartao.dep }, 'cartão de Power BI'); return { cartoes: paraTela(r.lista), cartao: paraTela([r.cartao])[0] }; },
+      bi_excluir: async () => { if (req.sessao && !req.sessao.admin) throw new Error('Só o administrador exclui relatórios do Power BI.'); const r = excluirDaLista(await kv('painel_bi:cartoes'), tx(p.id, 24)); if (r.erro) throw new Error(r.erro);
+        await kv('painel_bi:cartoes', r.lista); await logar(quem(req), 'power_bi:excluir', { id: tx(p.id, 24) }, null, 'cartão de Power BI'); return { cartoes: paraTela(r.lista) }; },
       log_listar: async () => ({ log: ((await kv('placar:log')) || []).slice(-100).reverse() }),
       snapshot: () => snapshot(),
     };

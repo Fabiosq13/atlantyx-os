@@ -86,6 +86,7 @@
   function telaDiretoria() { const pg = pagina('s0diretoria', 'drApp'); if (!pg) return; const b = document.getElementById('drApp'); ligar(b);
     b.innerHTML = topo('Diretoria', 'Dashboards, agentes e relatórios da direção da empresa, em um só lugar.')
       + faixa('Dashboards de diretoria', DASH, 'dr-linha', 'Seu perfil não tem dashboards de diretoria liberados.')
+      + (window.PAINELBI ? window.PAINELBI.secao('gDiretoria', '', '') : '')
       + faixa('Agentes', AGENTES, 'dr-linha', 'Seu perfil não tem agentes de diretoria liberados.')
       + faixa('Relatórios', RELAT, 'dr-grade', 'Seu perfil não tem relatórios de diretoria liberados.'); }
 
@@ -182,5 +183,5 @@
   document.head.appendChild(st);
 
   try { menu(); } catch (e) { console.warn('[diretoria] menu não montado:', e.message); }
-  window.DIRETORIA = { abrir: () => ir('s0diretoria'), principal, operacional, listas: () => ({ dashboards: DASH.map(x => x[0]), agentes: AGENTES.map(x => x[0]), relatorios: RELAT.map(x => x[0]) }) };
+  window.DIRETORIA = { redesenhar: () => { if (document.getElementById('drApp')) telaDiretoria(); }, abrir: () => ir('s0diretoria'), principal, operacional, listas: () => ({ dashboards: DASH.map(x => x[0]), agentes: AGENTES.map(x => x[0]), relatorios: RELAT.map(x => x[0]) }) };
 })();

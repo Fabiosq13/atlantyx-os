@@ -82,6 +82,7 @@
       <div class="ct-tipos" role="tablist" aria-label="Tipo de objeto"><button class="ct-tp${!S.tipo ? ' on' : ''}" data-tipo="">Todos os tipos <span>${doDep.length}</span></button>${TIPOS.map(t => { const n = doDep.filter(i => i.tipo === t[0]).length; return `<button class="ct-tp${S.tipo === t[0] ? ' on' : ''}" data-tipo="${t[0]}" title="${E(t[3])}"${n ? '' : ' disabled'}>${t[1]} ${t[2]} <span>${n}</span></button>`; }).join('')}</div>
       ${lista.length ? `<div class="ct-grade">${lista.slice(0, onde === 'home' ? 24 : 400).map(i => `<button class="ct-card" data-tela="${E(i.tela)}" data-dep="${E(i.dep.id)}" title="Abrir ${E(i.nome)}"><span class="ct-ic" aria-hidden="true">${E(i.icone || T_ICO[i.tipo])}</span><span class="ct-tx"><b>${E(i.nome)}</b><small>${T_ICO[i.tipo]} ${T_NOME[i.tipo].replace(/s$/, '')} · ${E(S.dep === 'todos' ? i.dep.nome : (i.assunto || i.dep.nome))}</small></span></button>`).join('')}</div>${onde === 'home' && lista.length > 24 ? `<div class="ct-mais"><button class="ct-chip" data-abrir="1">Ver os ${lista.length} em Departamentos</button></div>` : ''}`
         : `<div class="ct-vazio">Nenhum objeto com esse filtro. Escolha outro tipo ou departamento, ou limpe a busca.</div>`}
+      ${onde === 'pagina' && window.PAINELBI ? window.PAINELBI.secao(S.dep, S.tipo, q) : ''}
     </div>`; }
   function ligar(box, onde) { if (box._ctLigado) return; box._ctLigado = true;
     box.addEventListener('click', e => { const S = ESTADO[onde], b = e.target.closest('button'); if (!b || !box.contains(b)) return;
@@ -134,5 +135,5 @@
   // o controle de acesso esconde telas depois do login: refaz os títulos de tipo e o quadro
   const ac = window._acessoAplicar; if (typeof ac === 'function') window._acessoAplicar = function () { const r = ac.apply(this, arguments); setTimeout(() => { try { cabecalhos(); const h = document.getElementById('ctHome'); if (h) desenhar('home'); if (document.getElementById('ctApp')) desenhar('pagina'); } catch (_) {} }, 50); return r; };
   agHome();
-  window.CATALOGO = { abrir, home, agrupar, modo: trocarModo, tipoDe, departamentos: () => departamentos().map(d => ({ id: d.id, nome: d.nome, itens: d.itens.map(i => ({ tela: i.tela, nome: i.nome, tipo: i.tipo, assunto: i.assunto })) })) };
+  window.CATALOGO = { redesenhar: () => { if (document.getElementById('ctApp')) desenhar('pagina'); }, abrir, home, agrupar, modo: trocarModo, tipoDe, departamentos: () => departamentos().map(d => ({ id: d.id, nome: d.nome, itens: d.itens.map(i => ({ tela: i.tela, nome: i.nome, tipo: i.tipo, assunto: i.assunto })) })) };
 })();
