@@ -39,6 +39,7 @@
     ['s8gerente', '👥', 'Gerente de RH IA', 'Time, alocação e contratação'],
     ['s9conselho', '📁', 'Conselheiros de Projetos', 'Sala com conselheiros do portfólio'],
     ['s8conselho', '🏛', 'Sala do Conselho · Pessoas', 'Conselho de pessoas e organização'],
+    ['s0emailag', '📧', 'Agente de e-mails', 'Procura palavras-chave nos e-mails 4 vezes ao dia'],
     ['qa', '🧪', 'Agente de QA e Segurança', 'Qualidade e segurança do sistema'],
     ['s1robos', '🤖', 'Robôs e custo de IA', 'O que cada robô faz e quanto gasta']];
   const RELAT = [

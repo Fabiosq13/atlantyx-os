@@ -1,5 +1,7 @@
 import { liberado, marcar, opcao } from '../lib/robos.js'; // v3.566: liga/desliga dos robôs
 import { comGuarda } from '../lib/qa-guard.js';
+import * as EB from '../lib/email-busca.js'; // v3.783: Busca de e-mails e Agente de e-mails da Diretoria
+import { registrar as _trilhaEmail } from '../lib/governanca-trilha.js';
 // api/rfp-monitor.js — v3.11
 // S2-01 + S2-04 — Monitor de RFPs/editais REAIS
 //
@@ -50,6 +52,8 @@ async function handler(req, res) {
 
   try {
     const body = req.method === 'POST' ? (req.body || {}) : {};
+    // v3.783: Busca de e-mails e Agente de e-mails da Diretoria (só administrador; a rodada automática vem do cron 4x ao dia). Fica antes do liga/desliga do robô de RFP.
+    { const acE = String(body.acao || req.query?.acao || ''); if (/^email_/.test(acE)) { try { return res.status(200).json({ success: true, ...(await emailAcao(acE, body, req)) }); } catch (e) { return res.status(200).json({ success: false, error: String(e?.message || e).slice(0, 400) }); } } }
     // v3.566: o cron só roda se o robô estiver ligado e no intervalo escolhido (padrão: 1x por semana); busca manual na tela não é afetada
     if (req.method === 'GET' && process.env.CRON_SECRET && req.headers.authorization === `Bearer ${process.env.CRON_SECRET}` && !req.query?.urgente) {
       const sub = ['petronect', 'caixa'].includes(req.query?.acao) ? 'petronect' : ''; const g = await liberado('rfp', sub); if (!g.ok) return res.status(200).json({ success: true, pulado: g.motivo }); await marcar('rfp', sub);
@@ -501,6 +505,78 @@ async function enviarListaEmail({ para, assunto, mensagem, rfps } = {}) {
     <p style="font-size:11px;color:#8a93a8;margin-top:14px;">Fonte: Portal Nacional de Contratações Públicas (PNCP) · enviado pelo Atlantyx OS em ${hoje}.</p></div>`;
   const info = await t.sendMail({ from: `Atlantyx OS <${user}>`, to: dest.join(', '), subject: assunto || `Editais abertos (${lista.length}) — ${hoje}`, html });
   return { enviado: true, para: dest, total: lista.length, id: info.messageId, aceitos: info.accepted };
+}
+
+// ── v3.783: Busca de e-mails e Agente de e-mails (Diretoria) ─────────────────────────────────────────
+// Lê as caixas por IMAP (contato@ na HostGator com RFP_IMAP_*, e o Gmail com EMAIL_IMAP_*). Só leitura: não marca como lido,
+// não move, não apaga e não envia nada. As regras puras e os testes estão em lib/email-busca.js.
+async function _emailConectar(cx) { const { ImapFlow } = await import('imapflow'); const c = new ImapFlow({ host: cx.host, port: cx.port, secure: true, auth: { user: cx.user, pass: cx.pass }, logger: false, socketTimeout: 90000 }); c.on('error', () => {}); await c.connect(); return c; }
+const _emailErro = (cx, e) => { const m = String(e?.responseText || e?.message || e);
+  return /auth|login|credential|invalid/i.test(m) ? 'o servidor recusou a senha (' + cx.host + '). Confira a variável de senha desta caixa na Vercel.'
+    : /altnames|certificate|self.signed|CERT_|hostname/i.test(m) ? 'o certificado do servidor não é de "' + cx.host + '". No painel da HostGator veja o servidor seguro de e-mail e crie RFP_IMAP_HOST com ele na Vercel.'
+    : /ENOTFOUND|ECONNREFUSED|ETIMEDOUT|timeout/i.test(m) ? 'não foi possível conectar em ' + cx.host + ' (servidor não respondeu).' : m.slice(0, 180); };
+// procura cada termo (assunto OU corpo) nas pastas da caixa; devolve as linhas com a palavra que achou
+async function _emailBuscarNaCaixa(cx, termos, dias, maxPorTermo, limite) {
+  const client = await _emailConectar(cx); const out = [];
+  try { let lista = []; try { lista = await client.list(); } catch (_) {}
+    for (const p of EB.pastasDaBusca(lista)) { let lock; try { lock = await client.getMailboxLock(p.caminho, { readOnly: true }); } catch (_) { continue; }
+      try { for (const termo of termos) { if (Date.now() > limite) break;
+          let uids = (await client.search(EB.criterio(termo, dias), { uid: true })) || []; uids = uids.slice(-maxPorTermo);
+          if (!uids.length) continue;
+          for await (const m of client.fetch(uids.join(','), { envelope: true, internalDate: true }, { uid: true })) out.push({ ...EB.itemLista(m, { caixa: cx.id, pasta: p.caminho, rotulo: p.rotulo, termo }), palavra: termo });
+      } } finally { lock.release(); } }
+  } finally { try { await client.logout(); } catch (_) {} }
+  return out;
+}
+async function _emailBuscarTudo(termos, dias, maxPorTermo, so) {
+  const todas = EB.caixas(process.env); const limite = Date.now() + 200000; const linhas = [], estado = [];
+  for (const cx of todas) { if (so && so !== 'todas' && so !== cx.id) continue;
+    if (!cx.pass) { estado.push({ id: cx.id, nome: cx.nome, ok: false, erro: cx.falta }); continue; }
+    try { const l = await _emailBuscarNaCaixa(cx, termos, dias, maxPorTermo, limite); linhas.push(l); estado.push({ id: cx.id, nome: cx.nome, ok: true, encontrados: l.length }); }
+    catch (e) { estado.push({ id: cx.id, nome: cx.nome, ok: false, erro: _emailErro(cx, e) }); } }
+  return { linhas, estado };
+}
+async function _emailAbrir({ caixa, pasta, uid }) {
+  const cx = EB.caixas(process.env).find(c => c.id === caixa); if (!cx) throw new Error('Caixa de e-mail desconhecida.'); if (!cx.pass) throw new Error(cx.falta);
+  const u = parseInt(uid, 10); const pst = String(pasta || 'INBOX').slice(0, 200); if (!(u > 0)) throw new Error('E-mail sem identificação.');
+  let client; try { client = await _emailConectar(cx); } catch (e) { throw new Error('Caixa ' + cx.nome + ': ' + _emailErro(cx, e)); }
+  try { const lock = await client.getMailboxLock(pst, { readOnly: true });
+    try { const m = await client.fetchOne(String(u), { envelope: true, bodyStructure: true, internalDate: true }, { uid: true }); if (!m) throw new Error('Este e-mail não está mais nessa pasta (foi movido ou apagado).');
+      const pt = EB.partes(m.bodyStructure); let bruto = '';
+      try { const dl = await client.download(String(u), pt.parte, { uid: true, maxBytes: 1500000 }); const ch = []; for await (const c of dl.content) ch.push(c); bruto = Buffer.concat(ch).toString('utf8'); } catch (_) {}
+      const texto = EB.corpoTexto(bruto); const env = m.envelope || {}; const base = EB.itemLista(m, { caixa: cx.id, pasta: pst });
+      return { ...base, caixa_nome: cx.nome, para: EB.pessoas(env.to), cc: EB.pessoas(env.cc), texto: texto || '(Este e-mail não tem texto legível — pode ser só imagem ou anexo.)', cortado: texto.length >= EB.MAX_TEXTO, anexos: pt.anexos };
+    } finally { lock.release(); }
+  } finally { try { await client.logout(); } catch (_) {} }
+}
+async function _emailAgenteRodar(origem) {
+  const cfg = EB.cfgLimpa(await _kvGetRfp(EB.K_CFG) || {}); const guard = (await _kvGetRfp(EB.K_ACHADOS)) || {};
+  if (!cfg.ligado) return { pulado: 'agente desligado' }; if (!cfg.palavras.length) return { pulado: 'nenhuma palavra-chave cadastrada' };
+  const { linhas, estado } = await _emailBuscarTudo(cfg.palavras, EB.DIAS_AGENTE, 25);
+  const r = EB.juntarAchados(guard.lista, [].concat(...linhas), new Date());
+  const ultima = { em: new Date().toISOString(), origem, novos: r.novos, caixas: estado };
+  await _kvSetRfp(EB.K_ACHADOS, { lista: r.lista, ultima });
+  return { rodou: true, novos: r.novos, ultima };
+}
+async function emailAcao(acao, body, req) {
+  const cron = req.atxCred === 'cron'; const quem = req.sessao?.login || (cron ? 'cron' : 'sistema');
+  if (!(req.sessao?.admin || (cron && acao === 'email_agente'))) throw new Error('Só o administrador (diretoria) pode buscar e abrir e-mails da empresa.');
+  const trilha = (o, d) => _trilhaEmail({ u: quem, o: 'emails:' + o, t: 'acao', d }).catch(() => {});
+  const caixasTela = () => EB.paraTelaCaixas(EB.caixas(process.env));
+  if (acao === 'email_caixas') return { caixas: caixasTela() };
+  if (acao === 'email_buscar') { const termo = EB.limparTermo(body.termo); const dias = EB.limparDias(body.dias);
+    const { linhas, estado } = await _emailBuscarTudo([termo], dias, EB.MAX_LISTA, String(body.caixa || 'todas'));
+    const lista = EB.juntar(linhas).map(({ palavra, ...r }) => r); await trilha('buscar', 'busca de e-mails · ' + lista.length + ' resultado(s)');
+    return { termo, dias, lista, caixas: estado, limite: EB.MAX_LISTA }; }
+  if (acao === 'email_abrir') { const email = await _emailAbrir(body); await trilha('abrir', 'abriu e-mail da caixa ' + email.caixa_nome); return { email }; }
+  if (acao === 'email_agente_ver') { const cfg = EB.cfgLimpa(await _kvGetRfp(EB.K_CFG) || {}); const g = (await _kvGetRfp(EB.K_ACHADOS)) || {}; const lista = Array.isArray(g.lista) ? g.lista : [];
+    return { cfg, achados: lista.slice(0, 200), resumo: EB.resumoAchados(lista, cfg.palavras), ultima: g.ultima || null, caixas: caixasTela(), horarios: EB.HORARIOS, max_palavras: EB.MAX_PALAVRAS }; }
+  if (acao === 'email_agente_salvar') { const antes = EB.cfgLimpa(await _kvGetRfp(EB.K_CFG) || {});
+    const cfg = EB.cfgLimpa({ palavras: body.palavras !== undefined ? body.palavras : antes.palavras, ligado: body.ligado !== undefined ? !!body.ligado : antes.ligado, alterado_em: new Date().toISOString(), alterado_por: quem });
+    await _kvSetRfp(EB.K_CFG, cfg); await trilha('agente_salvar', 'agente de e-mails: ' + cfg.palavras.length + ' palavra(s), ' + (cfg.ligado ? 'ligado' : 'desligado')); return { cfg }; }
+  if (acao === 'email_agente_visto') { const g = (await _kvGetRfp(EB.K_ACHADOS)) || {}; g.lista = EB.marcarVistos(g.lista, Array.isArray(body.chaves) ? body.chaves.map(String).slice(0, 500) : null); await _kvSetRfp(EB.K_ACHADOS, g); return { ok: true }; }
+  if (acao === 'email_agente') { const r = await _emailAgenteRodar(cron ? 'automática' : 'manual'); if (!cron) await trilha('agente_rodar', 'rodou o agente de e-mails agora'); return r; }
+  throw new Error('Ação de e-mail desconhecida.');
 }
 
 // v3.28: guarda do QA em execução real (só age em requisições com x-qa-real: 1)
