@@ -74,7 +74,7 @@
 .bi-fb{display:flex;gap:8px;align-items:center}.bi-fb span{flex:1}.bi-fb button{font:inherit;font-size:12.5px;padding:8px 14px;border-radius:8px;border:1px solid #c6d4da;background:#fff;color:#0b1f28;cursor:pointer}.bi-fb .bi-ok{background:#056f84;border-color:#056f84;color:#fff;font-weight:700}.bi-fb .bi-del{color:#b42318;border-color:#e6b5ae}`;
   document.head.appendChild(st);
 
-  window.PAINELBI = { secao, abrir, carregar, cadastrar: dep => form(null, dep || ''), lista: () => S.cartoes.slice() };
+  window.PAINELBI = { podeEditar: () => !!S.pode, secao, abrir, carregar, cadastrar: dep => form(null, dep || ''), lista: () => S.cartoes.slice() };
   // lê depois do login (o controle de acesso roda quando a sessão é conhecida) e também na carga, para o modo sem login
   const ac = window._acessoAplicar; if (typeof ac === 'function') window._acessoAplicar = function () { const r = ac.apply(this, arguments); setTimeout(carregar, 120); return r; };
   setTimeout(() => { if (!S.lido) carregar(); }, 1500);

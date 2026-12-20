@@ -69,7 +69,7 @@
     // v3.780: os dois dashboards são a 1ª e a 2ª opção do grupo; o Início fica FORA dos grupos, no topo do menu
     bd.appendChild(novo('s0dirprincipal', '📈 Dashboard principal (gestão)'));
     bd.appendChild(novo('s0dirop', '⚙️ Dashboard operacional'));
-    bd.appendChild(novo('s0diretoria', '🏛 Diretoria'));
+    bd.appendChild(novo('s0diretoria', '🏠 Tela principal'));
     if (dash) { dash.classList.remove('mn-fixo'); bd.appendChild(dash); }
     const ref = nav0.querySelector('.mn-busca') || nav0.firstChild; nav0.insertBefore(bd, ref); nav0.insertBefore(hd, bd);
     if (ini) { ini.classList.remove('mn-inicio-oculto'); ini.classList.add('mn-fixo', 'dr-inicio'); ini.textContent = '🏠 Início'; ini.title = 'Tela de abertura · IA central (ATLAS)'; nav0.insertBefore(ini, hd); }
@@ -85,6 +85,11 @@
 
   // ── 2) tela de Diretoria ──
   function telaDiretoria() { const pg = pagina('s0diretoria', 'drApp'); if (!pg) return; const b = document.getElementById('drApp'); ligar(b);
+    // v3.781: mesma tela principal dos departamentos (desenho do Início, em carrosséis), com as listas da Diretoria
+    const CT = window.CATALOGO; if (CT && CT.painel) { pg.classList.add('dp-pg'); b.classList.remove('dr'); const L = X => X.filter(x => pode(x[0])).map(x => ({ tela: x[0], icone: x[1], nome: x[2], desc: x[3], tp: '🏛 Diretoria' })), D = L(DASH), A = L(AGENTES), R = L(RELAT); let nBi = 0; try { nBi = window.PAINELBI.lista().filter(c => c.dep === 'gDiretoria').length; } catch (_) {}
+      CT.painel(b, { nome: 'Diretoria', icone: '🏛', destaque: (D.length + A.length + R.length + nBi) + ' objeto(s) da direção da empresa', sub: 'Tela principal da Diretoria: dashboards, agentes e relatórios de todas as áreas que interessam à direção.',
+        nums: [[D.length + nBi, 'Dashboards'], [A.length, 'Agentes'], [R.length, 'Relatórios']],
+        faixas: [CT.faixaLista('📊 Dashboards', D, 'Seu perfil não tem dashboards de diretoria liberados.'), CT.faixaBi('gDiretoria'), CT.faixaLista('🤖 Agentes', A, 'Seu perfil não tem agentes de diretoria liberados.'), CT.faixaLista('📄 Relatórios', R, 'Seu perfil não tem relatórios de diretoria liberados.')] }); return; }
     b.innerHTML = topo('Diretoria', 'Dashboards, agentes e relatórios da direção da empresa, em um só lugar.')
       + faixa('Dashboards de diretoria', DASH, 'dr-linha', 'Seu perfil não tem dashboards de diretoria liberados.')
       + (window.PAINELBI ? window.PAINELBI.secao('gDiretoria', '', '') : '')

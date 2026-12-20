@@ -36,7 +36,7 @@
     for (const b of corpos()) { const plan = PLAN.includes(b.id), id = plan ? 'plan' : b.id, h = cabDe(b), lbl = h && h.querySelector('.sg-lbl'), ico = h && h.querySelector('.mn-ico');
       if (!visto[id]) { visto[id] = { id, nome: plan ? 'Planejamento e estratégia' : (lbl ? lbl.textContent.trim() : b.id), icone: plan ? '🧭' : (ico ? ico.textContent : '📁'), itens: [] }; out.push(visto[id]); }
       let assunto = plan && lbl ? lbl.textContent.trim() : '';
-      for (const c of (ORD.get(b) || Array.from(b.children))) {
+      for (const c of [...b.querySelectorAll(':scope > .dd-item'), ...(ORD.get(b) || Array.from(b.children).filter(x => !x.classList.contains('dd-item')))]) {   // v3.781: os dois dashboards do departamento vêm primeiro
         if (c.classList.contains('sg-sub') && !c.classList.contains('ct-tipo')) { assunto = c.textContent.trim(); continue; }
         if (!c.classList.contains('sbi')) continue; const tela = telaDe(c); if (!tela || !visivel(c)) continue; const r = rotulo(c), p = partes(r);
         visto[id].itens.push({ el: c, tela, nome: p.nome, icone: p.icone, tipo: tipoDe(tela, r), assunto }); } }
@@ -56,8 +56,8 @@
         for (const t of tipos) { const h = document.createElement('div'); h.className = 'sg-sub ct-tipo'; h.dataset.tipo = t; h.textContent = T_ICO[t] + ' ' + T_NOME[t]; b.appendChild(h); itens.filter(c => tipoDe(telaDe(c), rotulo(c)) === t).forEach(c => b.appendChild(c)); }
         orig.filter(c => !itens.includes(c)).forEach(c => b.appendChild(c)); }
       // atalho para a página do departamento, no topo do grupo
-      let hub = b.querySelector(':scope > .ct-hub'); if (!hub) { hub = document.createElement('div'); hub.className = 'sbm ct-hub'; hub.setAttribute('role', 'button'); hub.tabIndex = 0; hub.textContent = '▦ Ver tudo por tipo'; hub.title = 'Abre a página do departamento com telas, dashboards, relatórios, agentes e análises';
-        const ir = () => abrir(PLAN.includes(b.id) ? 'plan' : b.id, ''); hub.addEventListener('click', ir); hub.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ir(); } }); }
+      let hub = b.querySelector(':scope > .ct-hub'); if (!hub) { hub = document.createElement('div'); hub.className = 'sbm ct-hub'; hub.setAttribute('role', 'button'); hub.tabIndex = 0; hub.textContent = '🏠 Tela principal'; hub.title = 'Tela principal do departamento: dashboards, Power BI, agentes, relatórios e telas';
+        const ir = () => principal(PLAN.includes(b.id) ? 'plan' : b.id); hub.addEventListener('click', ir); hub.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ir(); } }); }
       const topo = b.querySelector(':scope > .mn-grupo-top'); b.insertBefore(hub, topo ? topo.nextSibling : b.firstChild);
       b.querySelectorAll(':scope > .dd-item').forEach(x => b.insertBefore(x, hub));   // v3.780: Dashboard de gestão e operacional são sempre a 1ª e a 2ª opção do grupo
     }
@@ -108,8 +108,14 @@
   // v3.777 (fundador, 19/12): no Início, no mesmo desenho da faixa de Agentes — Dashboards (primeira da tela), Agentes, Relatórios e Telas;
   // os cartões de cada faixa correm na HORIZONTAL (carrossel), não descem a tela.
   const FAIXAS = [['dashboard', '📊 Dashboards — todos, de todas as áreas', 'antes'], ['relatorio', '📄 Relatórios — todos, de todas as áreas', 'depois'], ['tela', '🖥 Telas — todas, de todas as áreas', 'depois']];
-  function faixaHtml(tipo, titulo) { const vistos = new Set(), L = departamentos().flatMap(d => d.itens.filter(i => i.tipo === tipo).map(i => ({ ...i, dep: d }))).filter(i => !vistos.has(i.tela) && vistos.add(i.tela));
-    if (!L.length) return '';
+  const SETAS = '<span class="ct-setas"><button type="button" data-ct-rolar="-1" aria-label="Anteriores">‹</button><button type="button" data-ct-rolar="1" aria-label="Próximos">›</button></span>';
+  // v3.781: carrossel de dashboards em Power BI (cartões cadastrados em painel-bi-ui.js); depId vazio = todos os departamentos
+  function faixaBi(depId) { const P = window.PAINELBI; if (!P) return ''; let L = []; try { L = P.lista().filter(c => !depId || c.dep === depId); } catch (_) {} const adm = P.podeEditar && P.podeEditar(); if (!L.length && !adm) return '';
+    return '<div class="as-bh ct-fh"><span>📊 Dashboards em Power BI <span class="c">' + L.length + '</span></span><span class="ct-setas">' + (adm ? '<button type="button" class="ct-bi-novo" style="width:auto;border-radius:20px" data-bi-novo="' + E(depId || '') + '">+ Cadastrar</button>' : '') + (L.length ? '<button type="button" data-ct-rolar="-1" aria-label="Anteriores">‹</button><button type="button" data-ct-rolar="1" aria-label="Próximos">›</button>' : '') + '</span></div>'
+      + (L.length ? '<div class="as-mini ct-carr" tabindex="0" role="list" aria-label="Dashboards em Power BI">' + L.map(c => '<div class="m ct-pbi" role="listitem" tabindex="0" data-bi-abrir="' + E(c.id) + '" title="' + (c.modo === 'embutido' ? 'Abrir dentro do sistema' : 'Abre o Power BI em nova aba') + '"><div class="tp">📊 ' + E(c.dep_nome) + '</div><b>' + E(c.titulo) + '</b><small>' + E(c.descricao || 'Power BI') + (c.modo === 'embutido' ? '' : ' · abre em nova aba') + '</small></div>').join('') + '</div>'
+        : '<div class="dp-vz">Nenhum relatório do Power BI cadastrado' + (depId ? ' neste departamento' : '') + '. Use "+ Cadastrar".</div>'); }
+  function faixaHtml(tipo, titulo, depId) { const tipos = [].concat(tipo), vistos = new Set(), L = departamentos().filter(d => !depId || d.id === depId).flatMap(d => d.itens.filter(i => tipos.includes(i.tipo)).map(i => ({ ...i, dep: d }))).filter(i => !vistos.has(i.tela) && vistos.add(i.tela));
+    tipo = tipos[0]; if (!L.length) return depId ? '<div class="as-bh ct-fh"><span>' + titulo + ' <span class="c">0</span></span></div><div class="dp-vz">Nada deste tipo liberado para o seu perfil neste departamento.</div>' : '';
     return '<div class="as-bh ct-fh"><span>' + titulo + ' <span class="c">' + L.length + '</span></span><span class="ct-setas"><button type="button" data-ct-rolar="-1" aria-label="Anteriores">‹</button><button type="button" data-ct-rolar="1" aria-label="Próximos">›</button></span></div>'
       + '<div class="as-mini ct-carr" tabindex="0" role="list" aria-label="' + E(T_NOME[tipo]) + '">' + L.map(i => '<div class="m" role="listitem" tabindex="0" data-ct-tela="' + E(i.tela) + '" title="Abrir ' + E(i.nome) + '"><div class="tp">' + E(i.dep.icone) + ' ' + E(i.dep.nome) + '</div><b>' + E((i.icone ? i.icone + ' ' : '') + i.nome) + '</b><small>' + E(i.assunto && i.assunto !== i.dep.nome ? i.assunto : T_NOME[tipo].replace(/s$/, '')) + '</small></div>').join('') + '</div>'; }
   function faixas() { const app = document.getElementById('asApp'); if (!app || !app.querySelector('.as-hero')) return; const esq = app.querySelector('.as-left'); if (!esq) return;
@@ -120,10 +126,36 @@
     let ref = ag;
     for (const [tipo, titulo, onde] of FAIXAS) { const h = faixaHtml(tipo, titulo); if (!h) continue; const b = document.createElement('div'); b.className = 'as-band ct-faixa'; b.style.marginBottom = '14px'; b.dataset.tipo = tipo; b.innerHTML = h;
       if (onde === 'antes') esq.insertBefore(b, ag); else { esq.insertBefore(b, ref.nextSibling); ref = b; } }
+    { const hb = faixaBi(''); if (hb) { const b = document.createElement('div'); b.className = 'as-band ct-faixa'; b.style.marginBottom = '14px'; b.dataset.tipo = 'bi'; b.innerHTML = hb; esq.insertBefore(b, ag); } }   // Power BI logo depois de Dashboards
     if (!esq._ctFaixas) { esq._ctFaixas = true;
       const abre = el => { const t = el.dataset.ctTela, alvo = departamentos().flatMap(d => d.itens).find(i => i.tela === t); if (alvo) alvo.el.click(); };
       esq.addEventListener('click', e => { const r = e.target.closest('[data-ct-rolar]'); if (r) { const c = r.closest('.as-band').querySelector('.ct-carr'); if (c) c.scrollBy({ left: Number(r.dataset.ctRolar) * Math.max(240, c.clientWidth * .85), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return; } const m = e.target.closest('[data-ct-tela]'); if (m) abre(m); });
       esq.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.ctTela) { e.preventDefault(); abre(e.target); } }); } }
+  // v3.781 (fundador, 20/12): TELA PRINCIPAL de cada departamento, no mesmo desenho do Início — carrosséis de Dashboards, Dashboards em Power BI,
+  // Agentes, Relatórios e Telas. Abre pelo item "🏠 Tela principal" de cada grupo do menu. painel() também serve à Diretoria (listas próprias).
+  const rolar = r => { const c = r.closest('.as-band').querySelector('.ct-carr'); if (c) c.scrollBy({ left: Number(r.dataset.ctRolar) * Math.max(240, c.clientWidth * .85), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
+  const abreTela = t => { const el = nav0.querySelector('.sbi[onclick*="nav(\'' + t + '\'"]'); try { window.nav(t, el || null); window.scrollTo(0, 0); } catch (_) {} };
+  function ligarPainel(box) { if (box._ctPainel) return; box._ctPainel = true;
+    box.addEventListener('click', e => { const r = e.target.closest('[data-ct-rolar]'); if (r) return rolar(r); const m = e.target.closest('[data-ct-tela]'); if (m) return abreTela(m.dataset.ctTela); const d = e.target.closest('[data-ct-dep]'); if (d) return principal(d.dataset.ctDep); });
+    box.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && (e.target.dataset.ctTela || e.target.dataset.biAbrir)) { e.preventDefault(); e.target.click(); } }); }
+  const banda = h => h ? '<div class="as-band" style="margin-bottom:0">' + h + '</div>' : '';
+  // cfg = { nome, icone, sub, faixas: [html de cada faixa], nums: [[n, rótulo]] }
+  function painel(box, cfg) { ligarPainel(box);
+    box.innerHTML = '<div class="as-tabs"><button type="button" class="as-tab" data-ct-tela="s0assuntos">🏠 Início</button><button type="button" class="as-tab on">' + E(cfg.icone || '') + ' ' + E(cfg.nome) + '</button>' + (cfg.extra || '') + '</div>'
+      + '<div class="as-hero"><div class="as-orb"></div><div><h1>' + E(cfg.nome) + ': <b>' + E(cfg.destaque) + '</b>.</h1>' + (cfg.sub ? '<div style="font-size:12px;color:var(--mut);margin-top:6px">' + E(cfg.sub) + '</div>' : '')
+      + '<div class="dp-nums">' + (cfg.nums || []).map(n => '<div><b>' + n[0] + '</b>' + E(n[1]) + '</div>').join('') + '</div></div></div>'
+      + '<div class="as-body"><div class="as-left">' + cfg.faixas.map(banda).join('') + '</div></div>'; }
+  function cartoesDe(L, rotulo) { return '<div class="as-mini ct-carr" tabindex="0" role="list" aria-label="' + E(rotulo) + '">' + L.map(i => '<div class="m" role="listitem" tabindex="0" data-ct-tela="' + E(i.tela) + '" title="Abrir ' + E(i.nome) + '"><div class="tp">' + E(i.tp || '') + '</div><b>' + E((i.icone ? i.icone + ' ' : '') + i.nome) + '</b><small>' + E(i.desc || '') + '</small></div>').join('') + '</div>'; }
+  const faixaLista = (titulo, L, vazio) => '<div class="as-bh ct-fh"><span>' + titulo + ' <span class="c">' + L.length + '</span></span>' + (L.length ? SETAS : '') + '</div>' + (L.length ? cartoesDe(L, titulo) : '<div class="dp-vz">' + E(vazio) + '</div>');
+  function paginaDep() { let pg = document.getElementById('page-s0dep'); if (pg) return pg; const ref = document.getElementById('page-s0assuntos') || document.querySelector('.page'); if (!ref) return null;
+    pg = document.createElement('div'); pg.className = 'page dp-pg'; pg.id = 'page-s0dep'; pg.innerHTML = '<div id="dpDep"></div>'; ref.parentNode.appendChild(pg); return pg; }
+  let DEP_ATUAL = null;
+  function pintaDep() { const box = document.getElementById('dpDep'), d = departamentos().find(x => x.id === DEP_ATUAL); if (!box) return; if (!d) { box.innerHTML = '<div style="padding:40px;text-align:center;color:#5E7480;font-size:12px">Seu perfil não tem itens liberados neste departamento.</div>'; return; }
+    const n = t => d.itens.filter(i => [].concat(t).includes(i.tipo)).length; let nBi = 0; try { nBi = window.PAINELBI.lista().filter(c => c.dep === d.id).length; } catch (_) {}
+    painel(box, { nome: d.nome, icone: d.icone, destaque: d.itens.length + ' objeto(s) que o seu perfil pode abrir', sub: 'Tela principal do departamento: tudo o que existe nele, por tipo.',
+      nums: [[n('dashboard') + nBi, 'Dashboards'], [n('agente'), 'Agentes'], [n(['relatorio', 'analise']), 'Relatórios e análises'], [n('tela'), 'Telas']],
+      faixas: [faixaHtml('dashboard', '📊 Dashboards', d.id), faixaBi(d.id), faixaHtml('agente', '🤖 Agentes', d.id), faixaHtml(['relatorio', 'analise'], '📄 Relatórios e análises', d.id), faixaHtml('tela', '🖥 Telas', d.id)] }); }
+  function principal(depId) { if (!paginaDep()) return; DEP_ATUAL = depId; try { window.nav('s0dep', null); } catch (_) {} pintaDep(); const d = departamentos().find(x => x.id === depId), c = document.getElementById('tbc'); if (c && d) c.textContent = '/ ' + d.nome + ' · Tela principal'; try { window.scrollTo(0, 0); } catch (_) {} }
   let tH = null; const agHome = () => { clearTimeout(tH); tH = setTimeout(() => { try { home(); } catch (_) {} try { faixas(); } catch (_) {} }, 150); };
   try { const app = document.getElementById('asApp'); if (app) new MutationObserver(agHome).observe(app, { childList: true }); } catch (_) {}
 
@@ -135,11 +167,16 @@
 .ct-modo{display:flex;align-items:center;gap:6px;padding:6px 14px 2px;font-size:10px;color:var(--t3,#7d8b95)}.ct-modo button{font:inherit;color:inherit;background:none;border:1px solid var(--bd,#334);border-radius:20px;padding:2px 9px;cursor:pointer}.ct-modo button.on{background:var(--cy,#00c4cc);border-color:var(--cy,#00c4cc);color:#04222a;font-weight:700}
 .ct{--c-ink:var(--ink,var(--t1,#e6edf2));--c-mut:var(--mut,var(--t2,#b8c4cc));--c-line:var(--line,var(--bd,#2a3a44));--c-card:var(--ct-card,var(--bg2,#101a22));--c-pet:var(--pet,var(--cy,#00c4cc));color:var(--c-ink);font-family:inherit}
 #ctHome{--ct-card:#fff}#ctApp{padding:6px 2px 30px}
-#asApp .as-left{min-width:0}#asApp .as-left > .as-band{min-width:0;max-width:100%;overflow:hidden}
-#asApp .as-mini.ct-carr{display:flex!important;flex-wrap:nowrap;gap:10px;overflow-x:auto;overflow-y:hidden;padding:2px 2px 10px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;grid-template-columns:none}
-#asApp .as-mini.ct-carr > .m{flex:0 0 min(78vw,270px);scroll-snap-align:start;margin:0;cursor:pointer}
-#asApp .as-mini.ct-carr > .m:focus-visible,#asApp .ct-carr:focus-visible{outline:2px solid #056f84;outline-offset:2px}
-#asApp .ct-fh{display:flex;justify-content:space-between;align-items:center;gap:10px}.ct-setas{display:flex;gap:6px;flex-shrink:0}
+.as-left{min-width:0}.as-left > .as-band{min-width:0;max-width:100%;overflow:hidden}
+.as-mini.ct-carr{display:flex!important;flex-wrap:nowrap;gap:10px;overflow-x:auto;overflow-y:hidden;padding:2px 2px 10px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;grid-template-columns:none}
+.as-mini.ct-carr > .m{flex:0 0 min(78vw,270px);scroll-snap-align:start;margin:0;cursor:pointer}
+.as-mini.ct-carr > .m:focus-visible,.ct-carr:focus-visible{outline:2px solid #056f84;outline-offset:2px}
+.dp-pg{--ink:#0B1B21;--mut:#5E7480;--line:#DCE8EB;--pet:#00708A;--cy:#00C4CC;--mint:#00FCA8;font-family:Montserrat,system-ui,sans-serif;color:var(--ink);background:#F1F7F8;border-radius:14px;min-height:calc(100vh - 80px);padding-bottom:24px;overflow:clip}
+.dp-pg .as-body{grid-template-columns:1fr}.dp-nums{display:flex;gap:22px;flex-wrap:wrap;margin-top:10px}.dp-nums div{font-size:11.5px;color:var(--mut);font-weight:600}.dp-nums b{display:block;font-size:24px;font-weight:800;color:var(--ink);line-height:1.1}
+.dp-vz{font-size:12px;color:var(--mut);padding:4px 2px 8px}.ct-bi-novo{font:inherit;font-size:11px;font-weight:700;border:1px solid #056f84;background:#fff;color:#056f84;border-radius:20px;padding:4px 11px;cursor:pointer}
+.as-mini.ct-carr > .m.ct-pbi{border-left:4px solid #f2c811}
+.ct-setas .ct-bi-novo{font-size:11px;height:30px;width:auto;padding:0 12px}
+.ct-fh{display:flex;justify-content:space-between;align-items:center;gap:10px}.ct-setas{display:flex;gap:6px;flex-shrink:0}
 .ct-setas button{font:inherit;font-size:16px;line-height:1;width:30px;height:30px;border-radius:50%;border:1px solid #DCE8EB;background:#fff;color:#0b1f28;cursor:pointer}.ct-setas button:hover,.ct-setas button:focus-visible{background:#EEF8FA;outline:none;border-color:#056f84}
 .ct-topo{display:flex;gap:12px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;margin-bottom:10px}.ct-tit{font-weight:700;font-size:15px}.ct-sub{font-size:11px;color:var(--c-mut);margin-top:2px}
 .ct-busca{font:inherit;font-size:12px;padding:7px 11px;border-radius:8px;border:1px solid var(--c-line);background:var(--c-card);color:var(--c-ink);min-width:200px;max-width:100%}
@@ -161,5 +198,5 @@
   // o controle de acesso esconde telas depois do login: refaz os títulos de tipo e o quadro
   const ac = window._acessoAplicar; if (typeof ac === 'function') window._acessoAplicar = function () { const r = ac.apply(this, arguments); setTimeout(() => { try { cabecalhos(); faixas(); const h = document.getElementById('ctHome'); if (h) desenhar('home'); if (document.getElementById('ctApp')) desenhar('pagina'); } catch (_) {} }, 50); return r; };
   agHome();
-  window.CATALOGO = { redesenhar: () => { if (document.getElementById('ctApp')) desenhar('pagina'); }, abrir, home, agrupar, modo: trocarModo, tipoDe, departamentos: () => departamentos().map(d => ({ id: d.id, nome: d.nome, itens: d.itens.map(i => ({ tela: i.tela, nome: i.nome, tipo: i.tipo, assunto: i.assunto })) })) };
+  window.CATALOGO = { principal, painel, faixaBi, faixaLista, redesenhar: () => { if (document.getElementById('ctApp')) desenhar('pagina'); try { if (DEP_ATUAL && document.getElementById('dpDep')) pintaDep(); } catch (_) {} try { faixas(); } catch (_) {} }, abrir, home, agrupar, modo: trocarModo, tipoDe, departamentos: () => departamentos().map(d => ({ id: d.id, nome: d.nome, itens: d.itens.map(i => ({ tela: i.tela, nome: i.nome, tipo: i.tipo, assunto: i.assunto })) })) };
 })();
