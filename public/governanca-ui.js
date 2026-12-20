@@ -37,7 +37,7 @@
 .gov svg{display:block;width:100%;height:auto;}`;
     document.head.appendChild(st);
   }
-  const ABAS = [['geral', 'Visão geral'], ['processos', 'Processos'], ['dados', 'Dados'], ['lgpd', 'LGPD'], ['iaresp', 'IA responsável'], ['seguranca', 'Segurança e ameaças'], ['inventario', 'Inventário'], ['finops', 'FinOps de IA'], ['politicas', 'Políticas e alertas'], ['chat', '🤖 IA de Governança']];
+  const ABAS = [['geral', 'Visão geral'], ['processos', 'Processos'], ['dados', 'Dados'], ['lgpd', 'LGPD'], ['iaresp', 'IA responsável'], ['seguranca', 'Segurança e ameaças'], ['logs', 'Logs e erros'], ['inventario', 'Inventário'], ['finops', 'FinOps de IA'], ['politicas', 'Políticas e alertas'], ['chat', '🤖 IA de Governança']];
   const vz = t => `<div class="gov-vz">${esc(t)}</div>`;
   const tabela = (cab, linhas, vazio) => linhas.length ? `<div class="gov-rol"><table class="gov-t"><thead><tr>${cab.map(c => `<th${c[1] ? ' class="n"' : ''}>${esc(c[0])}</th>`).join('')}</tr></thead><tbody>${linhas.join('')}</tbody></table></div>` : vz(vazio || 'Nada para mostrar.');
 
@@ -50,6 +50,7 @@
       ${tile('Agentes publicados', r.publicados + ' de ' + r.agentes, r.robos + ' robôs · ' + r.rotinas + ' rotinas agendadas')}
       ${tile('Falhas e parados', r.falhas + ' · ' + r.parados, 'falharam · estão parados')}
       ${tile('Gasto de IA no mês', usd(r.gasto_mes), r.orcamento > 0 ? nf(r.pct_orcamento, 1) + '% do orçamento de ' + usd(r.orcamento) : 'sem orçamento definido')}
+      ${D.logs ? tile('Erros no log', D.logs.total, D.logs.graves + ' tipo(s) grave(s) · ' + D.logs.hoje + ' hoje · 14 dias') : ''}
       ${D.invasao ? tile('Análise de invasão', ({ normal: '● Normal', atencao: '▲ Atenção', ataque_em_curso: '■ Ataque em curso', invasao_provavel: '■ Invasão provável' })[D.invasao.nivel] || '—', D.invasao.graves + ' grave(s) e ' + D.invasao.avisos + ' aviso(s) em 14 dias') : ''}
       ${tile('Postura de segurança', r.postura + '%', D.seguranca.postura.ok + ' de ' + D.seguranca.postura.total + ' checagens em ordem')}
       ${tile('Aprovações pendentes', r.aprovacoes, r.usuarios_ativos + ' usuário(s) ativo(s)')}
@@ -154,7 +155,7 @@
   }
   const ACOES_PG = 's1acoessis';
   const X = k => D => window.GOVX ? GOVX[k](D) : vz('Carregando…');
-  const VISTA = { geral, inventario, finops, seguranca, politicas, processos: X('processos'), dados: X('dados'), lgpd: X('lgpd'), iaresp: X('iaresp'), chat: X('chat') };
+  const VISTA = { geral, inventario, finops, seguranca, politicas, processos: X('processos'), dados: X('dados'), lgpd: X('lgpd'), iaresp: X('iaresp'), chat: X('chat'), logs: X('logs') };
 
   function desenhar() {
     const box = $('govApp'); if (!box) return; css();

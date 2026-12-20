@@ -10,7 +10,8 @@ import { readFileSync } from 'node:fs';
 import crypto from 'node:crypto';
 import * as O from '../lib/governanca-obs.js';
 import * as SN from '../lib/governanca-sensor.js';
-import { analisarInvasao } from '../lib/governanca-invasao.js';   // v3.779: análise de invasão por etapa
+import { analisarInvasao } from '../lib/governanca-invasao.js';
+import { analisarLogs, K_LOG, mascarar } from '../lib/governanca-logs.js';   // v3.782: análise de logs com interpretação e sugestão de solução   // v3.779: análise de invasão por etapa
 // api/governanca.js — v3.759 · GOVERNANÇA DE IA (só administrador)
 // POST painel {mes?, dias?}      → os quatro blocos de uma vez: inventário/observabilidade, FinOps, segurança e políticas + alertas
 // POST trilha {dias, usuario?, tipo?, busca?} → trilha de auditoria filtrada
@@ -56,10 +57,17 @@ async function painel({ mes, dias } = {}) {
   const ev14 = (dias || 7) >= 14 ? eventos : await tenta(() => TR.ler(14), eventos, erros, 'trilha de 14 dias');
   const invasao = analisarInvasao({ trilha: ev14, ameacas: obs.ameacas, usuarios: acc.usuarios, agora, dias: 14 });
   const alInv = invasao.etapas.flatMap(e => e.achados.filter(a => a.nivel === 'grave').map(a => ({ nivel: 'grave', bloco: 'seguranca', texto: 'Invasão · ' + e.nome + ' — ' + a.titulo + ': ' + a.texto, acao: 'Segurança e ameaças' })));   // v3.763: processos, dados, LGPD, IA responsável, ameaças
+  // v3.782: análise de logs — erros das APIs e rotinas (gov:log), rotinas em erro agora (gov:cron) e avisos de erro das ferramentas externas (gov:proc)
+  const logs = await tenta(async () => { const D14 = new Set(Array.from({ length: 14 }, (_, i) => diaSP(agora - i * 864e5))), L = [];
+    for (const r of await SN.kvPrefixo(K_LOG)) if (D14.has(r.key.slice(K_LOG.length)) && Array.isArray(r.value)) L.push(...r.value);
+    const jaTem = new Set(L.map(l => String(l.o || '')));
+    for (const r of await SN.kvPrefixo(SN.K.cron)) { const v = r.value || {}, rota = r.key.slice(SN.K.cron.length).replace(/^\/api\//, '').replace('?cron=', ':cron=').replace('?', ':'); if (v.s === 'erro' && v.em && !jaTem.has(rota)) L.push({ em: v.em, o: rota, c: 500, m: mascarar(v.m) || 'sem mensagem', ms: v.ms, t: 'rotina' }); }
+    for (const E of Object.values(await eventosProc(14))) for (const e of E) if (e.s === 'erro' || e.s === 'emergencia') L.push({ em: e.em, o: 'externo:' + e.p, c: 500, m: mascarar(e.m) || (e.s === 'emergencia' ? 'emergência sem mensagem' : 'erro sem mensagem'), t: 'processo' });
+    return analisarLogs(L, { agora, dias: 14 }); }, analisarLogs([], { agora, dias: 14 }), erros, 'log de erros');
   const cont = k => inventario.filter(i => i.tipo === k).length, saude = s => inventario.filter(i => i.saude === s).length;
   return { governanca: { gerado_em: new Date(agora).toISOString(), erros,
     ia: ia ? { ligada: !!ia.ligada, por: ia.por || null, desde: ia.desde || null } : null,
-    invasao,
+    invasao, logs,
     alertas: [...alInv, ...obs.ativos.map(a => ({ nivel: a.nivel === 'parada' || a.nivel === 'dados' || a.nivel === 'lgpd' ? 'aviso' : 'grave', bloco: a.nivel, texto: a.titulo + ': ' + a.texto, acao: ({ emergencia: 'Processos', erro: 'Processos', parada: 'Processos', dados: 'Dados', lgpd: 'LGPD', seguranca: 'Segurança → ameaças' })[a.nivel] })), ...G.alertas({ inventario, fin, post, trilha, iaLigada: ia ? ia.ligada : undefined, pendentes: pend.length })].sort((a, b) => ({ grave: 0, aviso: 1, info: 2 })[a.nivel] - ({ grave: 0, aviso: 1, info: 2 })[b.nivel]),
     processos: obs.processos, dados: obs.dados, lgpd: obs.lgpd, ia_resp: obs.ia_resp, ameacas: obs.ameacas, politica_obs: obs.politica, canais: obs.canais,
     resumo: { agentes: cont('agente'), robos: cont('robo'), rotinas: cont('rotina'), publicados: inventario.filter(i => i.tipo === 'agente' && i.estado === 'publicado').length, falhas: saude('falhou'), parados: saude('parado'),
