@@ -47,7 +47,7 @@
   function agrupar() {
     for (const b of corpos()) {
       if (b.id === 'gDiretoria') continue;   // v3.774: o grupo Diretoria tem ordem própria (Início, Diretoria, dashboards)
-      if (!ORD.has(b)) ORD.set(b, Array.from(b.children).filter(c => !c.classList.contains('mn-grupo-top') && !c.classList.contains('ct-hub') && !c.classList.contains('ct-tipo')));
+      if (!ORD.has(b)) ORD.set(b, Array.from(b.children).filter(c => !c.classList.contains('mn-grupo-top') && !c.classList.contains('ct-hub') && !c.classList.contains('ct-tipo') && !c.classList.contains('dd-item')));   // v3.780: os dois dashboards do departamento não entram no agrupamento
       b.querySelectorAll(':scope > .ct-tipo').forEach(x => x.remove());
       const orig = ORD.get(b), itens = orig.filter(c => c.classList.contains('sbi') && telaDe(c)), subs = orig.filter(c => c.classList.contains('sg-sub'));
       const tipos = TIPOS.map(t => t[0]).filter(t => itens.some(c => tipoDe(telaDe(c), rotulo(c)) === t));
@@ -59,6 +59,7 @@
       let hub = b.querySelector(':scope > .ct-hub'); if (!hub) { hub = document.createElement('div'); hub.className = 'sbm ct-hub'; hub.setAttribute('role', 'button'); hub.tabIndex = 0; hub.textContent = '▦ Ver tudo por tipo'; hub.title = 'Abre a página do departamento com telas, dashboards, relatórios, agentes e análises';
         const ir = () => abrir(PLAN.includes(b.id) ? 'plan' : b.id, ''); hub.addEventListener('click', ir); hub.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ir(); } }); }
       const topo = b.querySelector(':scope > .mn-grupo-top'); b.insertBefore(hub, topo ? topo.nextSibling : b.firstChild);
+      b.querySelectorAll(':scope > .dd-item').forEach(x => b.insertBefore(x, hub));   // v3.780: Dashboard de gestão e operacional são sempre a 1ª e a 2ª opção do grupo
     }
     cabecalhos();
     document.querySelectorAll('.ct-modo button').forEach(x => x.classList.toggle('on', x.dataset.m === modo));

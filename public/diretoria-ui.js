@@ -66,12 +66,13 @@
     const bd = document.createElement('div'); bd.className = 'sg-body'; bd.id = 'gDiretoria';
     const novo = (id, rot) => { const d = document.createElement('div'); d.className = 'sbi'; d.setAttribute('onclick', "nav('" + id + "',this)"); d.textContent = rot; d.title = rot; return d; };
     const ini = item('s0assuntos'), dash = item('dash');
-    if (ini) { ini.classList.remove('mn-fixo', 'mn-inicio-oculto'); ini.textContent = '🏠 Início'; ini.title = 'Tela de abertura · IA central (ATLAS)'; bd.appendChild(ini); }
+    // v3.780: os dois dashboards são a 1ª e a 2ª opção do grupo; o Início fica FORA dos grupos, no topo do menu
+    bd.appendChild(novo('s0dirprincipal', '📈 Dashboard principal (gestão)'));
+    bd.appendChild(novo('s0dirop', '⚙️ Dashboard operacional'));
     bd.appendChild(novo('s0diretoria', '🏛 Diretoria'));
     if (dash) { dash.classList.remove('mn-fixo'); bd.appendChild(dash); }
-    bd.appendChild(novo('s0dirprincipal', '🧭 Dashboard principal'));
-    bd.appendChild(novo('s0dirop', '⚙️ Dashboard operacional'));
     const ref = nav0.querySelector('.mn-busca') || nav0.firstChild; nav0.insertBefore(bd, ref); nav0.insertBefore(hd, bd);
+    if (ini) { ini.classList.remove('mn-inicio-oculto'); ini.classList.add('mn-fixo', 'dr-inicio'); ini.textContent = '🏠 Início'; ini.title = 'Tela de abertura · IA central (ATLAS)'; nav0.insertBefore(ini, hd); }
   }
 
   // ── páginas (criadas aqui) ──
@@ -158,6 +159,7 @@
 
   const st = document.createElement('style'); st.textContent = `
 .dr{--d-ink:var(--t1,#e6edf2);--d-mut:var(--t2,#b8c4cc);--d-line:var(--bd,#2a3a44);--d-card:var(--bg2,#101a22);--d-pet:var(--cy,#00c4cc);color:var(--d-ink);padding:6px 2px 34px;max-width:1500px}
+body.mn2 .sb-nav > .sbi.dr-inicio{display:flex;margin:0 0 8px;font-weight:700}
 .dr-topo{display:flex;gap:12px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;margin-bottom:14px}.dr-tit{font-size:20px;font-weight:800;margin:0;letter-spacing:-.01em}.dr-sub{font-size:12px;color:var(--d-mut);margin-top:3px}
 .dr-bts{display:flex;gap:6px;flex-wrap:wrap}.dr-bt,.dr-lk,.dr-erro button{font:inherit;font-size:11.5px;padding:6px 12px;border-radius:8px;border:1px solid var(--d-line);background:var(--d-card);color:var(--d-ink);cursor:pointer}.dr-lk{padding:4px 10px;font-size:11px;color:var(--d-pet)}
 .dr-sec{margin:0 0 20px}.dr-h{font-size:13px;font-weight:700;margin:0 0 8px;display:flex;align-items:center;gap:8px}.dr-h span{font-size:10.5px;font-weight:600;color:var(--d-mut);border:1px solid var(--d-line);border-radius:20px;padding:1px 8px}
