@@ -1,4 +1,5 @@
 import { comGuarda } from '../lib/qa-guard.js';
+import { arrSomar as _arrSomar } from '../lib/arr-recorrente.js'; // v3.784
 import { montarCaixa, montarOrcamento } from '../lib/graficos-fin.js'; // v3.570: gráficos de linhas (caixa meta × real, orçamento × real)
 import { casarReceitas, casarDespesas, compararReceitasSistema, compararDespesasSistema, resumoComparacao, identificarRetencao } from '../lib/conciliacao-mes.js'; // v3.242
 import { veredito as dupVeredito, chaveGrupo as dupChave, ROTULO as DUP_ROT } from '../lib/duplicidade-qb.js'; // v3.252
@@ -9451,20 +9452,16 @@ async function arrSistema() {
   const rp = await receitasPrevistas({ meses: 14 }), hoje = _hojeBR(), mesHoje = hoje.substring(0, 7);
   const anoProx = String((+hoje.substring(0, 4)) + 1), jan = anoProx + '-01';
   const jan12 = Array.from({ length: 12 }, (_, i) => _mesMais(mesHoje, i)), prox12 = Array.from({ length: 12 }, (_, i) => _mesMais(jan, i));
-  const recorrente = o => o.origem === 'sustentacao' || o.origem === 'qb_recorrente' || (o.origem === 'manual' && o.recorrencia && o.recorrencia !== 'unica') || (o.origem === 'termo' && o._sus);
-  const base = (rp.ocorrencias || []).filter(o => recorrente(o) && o.status !== 'cancelada');
-  const soma = meses => { const set = new Set(meses), por = { sustentacao: 0, recorrente: 0, quickbooks: 0 }, cli = {}, det = {};
-    for (const o of base) { const m = String(o.data_prevista || o.data).substring(0, 7); if (!set.has(m)) continue; const v = Number(o.valor) || 0; if (!v) continue;
-      const k = o.origem === 'qb_recorrente' ? 'quickbooks' : o.origem === 'manual' ? 'recorrente' : 'sustentacao'; por[k] = round(por[k] + v);
-      const c = o.cliente || o.projeto || '—'; cli[c] = round((cli[c] || 0) + v); const dk = c + '|' + (o.projeto || ''); const d = (det[dk] = det[dk] || { origem: k, cliente: c, nome: o.projeto || o.descricao || '', valor: 0 }); d.valor = round(d.valor + v); }
-    return { total: round(por.sustentacao + por.recorrente + por.quickbooks), por_origem: por, clientes: Object.entries(cli).map(([cliente, valor]) => ({ cliente, valor })).sort((a, b) => b.valor - a.valor), itens: Object.values(det).sort((a, b) => b.valor - a.valor) }; };
+  // v3.784: a soma saiu daqui para lib/arr-recorrente.js (com teste). Corrige a duplicidade: o termo de sustentação que substitui a
+  // mensalidade do mês (inclusive cada empresa do rateio) não soma de novo — a mensalidade cadastrada já conta os 12 meses.
+  const soma = meses => _arrSomar(rp.ocorrencias || [], meses);
   const a26 = soma(jan12), a27 = soma(prox12);
   const sem = [], assumidas = [];
   for (const x of rp.sustentacoes || []) { const e = x.efetivo || {}; if (e.ativo === false) continue;
     if (!(e.valor_mensal > 0)) sem.push({ nome: x.projeto || x.cliente, falta: 'valor mensal' }); else if (e.assumido) assumidas.push({ nome: x.projeto || x.cliente, valor_mensal: e.valor_mensal }); }
-  return { arr_2026: a26.total, mensal_atual: round(a26.total / 12), por_origem_2026: a26.por_origem, clientes_2026: a26.clientes.slice(0, 12), itens_2026: a26.itens.slice(0, 30),
+  return { arr_2026: a26.total, mensal_atual: round(a26.total / 12), por_origem_2026: a26.por_origem, clientes_2026: a26.clientes.slice(0, 12), itens_2026: a26.itens.slice(0, 40), fora_2026: a26.fora.slice(0, 40), fora_total_2026: a26.fora_total,
     contratado_proximo_ano: a27.total, ano_proximo: anoProx, clientes_proximo_ano: a27.clientes.slice(0, 12), sem_dados: sem.slice(0, 20), vigencia_assumida: assumidas.slice(0, 20), janela: { de: jan12[0], ate: jan12[11] },
-    regra: 'Receita recorrente da Agenda de Receitas nos próximos 12 meses: sustentações (Xplann, Big Data e demais), recorrentes manuais, modelos recorrentes do QuickBooks e termos de sustentação. Projetos parcelados, marcos e avulsas não entram.' };
+    regra: 'Receita recorrente da Agenda de Receitas nos próximos 12 meses: sustentações (Xplann, Big Data e demais), recorrentes manuais, modelos recorrentes do QuickBooks e termos de sustentação. Cada mês de contrato conta uma vez: o termo que é a cobrança de uma mensalidade já cadastrada não soma de novo. Projetos parcelados, marcos e avulsas não entram.' };
 }
 async function receitaManualSalvar({ item } = {}) {
   const x = item || {}; if (!(Number(x.valor) > 0)) throw new Error('Informe o valor'); if (!/^\d{4}-\d{2}-\d{2}$/.test(x.inicio || '')) throw new Error('Informe a data (início)');
