@@ -107,7 +107,7 @@
     if (!box.firstChild) desenhar('home'); }
   // v3.777 (fundador, 19/12): no Início, no mesmo desenho da faixa de Agentes — Dashboards (primeira da tela), Agentes, Relatórios e Telas;
   // os cartões de cada faixa correm na HORIZONTAL (carrossel), não descem a tela.
-  const FAIXAS = [['dashboard', '📊 Dashboards — todos, de todas as áreas', 'antes'], ['relatorio', '📄 Relatórios — todos, de todas as áreas', 'depois'], ['tela', '🖥 Telas — todas, de todas as áreas', 'depois']];
+  const FAIXAS = [['dashboard', '📊 Dashboards', 'antes'], ['relatorio', '📄 Relatórios', 'depois'], ['tela', '🖥 Telas', 'depois']];
   const SETAS = '<span class="ct-setas"><button type="button" data-ct-rolar="-1" aria-label="Anteriores">‹</button><button type="button" data-ct-rolar="1" aria-label="Próximos">›</button></span>';
   // v3.781: carrossel de dashboards em Power BI (cartões cadastrados em painel-bi-ui.js); depId vazio = todos os departamentos
   function faixaBi(depId) { const P = window.PAINELBI; if (!P) return ''; let L = []; try { L = P.lista().filter(c => !depId || c.dep === depId); } catch (_) {} const adm = P.podeEditar && P.podeEditar(); if (!L.length && !adm) return '';
@@ -136,13 +136,17 @@
   const rolar = r => { const c = r.closest('.as-band').querySelector('.ct-carr'); if (c) c.scrollBy({ left: Number(r.dataset.ctRolar) * Math.max(240, c.clientWidth * .85), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
   const abreTela = t => { const el = nav0.querySelector('.sbi[onclick*="nav(\'' + t + '\'"]'); try { window.nav(t, el || null); window.scrollTo(0, 0); } catch (_) {} };
   function ligarPainel(box) { if (box._ctPainel) return; box._ctPainel = true;
+    box.addEventListener('change', e => { const t = e.target; if (!t || !t.dataset || !t.dataset.ctSel) return; const v = t.value; if (v === '__ini') return abreTela('s0assuntos'); if (v === '__dir') { try { window.DIRETORIA.abrir(); } catch (_) {} return; } principal(v); });
     box.addEventListener('click', e => { const r = e.target.closest('[data-ct-rolar]'); if (r) return rolar(r); const m = e.target.closest('[data-ct-tela]'); if (m) return abreTela(m.dataset.ctTela); const d = e.target.closest('[data-ct-dep]'); if (d) return principal(d.dataset.ctDep); });
     box.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && (e.target.dataset.ctTela || e.target.dataset.biAbrir)) { e.preventDefault(); e.target.click(); } }); }
   const banda = h => h ? '<div class="as-band" style="margin-bottom:0">' + h + '</div>' : '';
   // cfg = { nome, icone, sub, faixas: [html de cada faixa], nums: [[n, rótulo]] }
   function painel(box, cfg) { ligarPainel(box);
-    box.innerHTML = '<div class="as-tabs"><button type="button" class="as-tab" data-ct-tela="s0assuntos">🏠 Início</button><button type="button" class="as-tab on">' + E(cfg.icone || '') + ' ' + E(cfg.nome) + '</button>' + (cfg.extra || '') + '</div>'
-      + '<div class="as-hero"><div class="as-orb"></div><div><h1>' + E(cfg.nome) + ': <b>' + E(cfg.destaque) + '</b>.</h1>' + (cfg.sub ? '<div style="font-size:12px;color:var(--mut);margin-top:6px">' + E(cfg.sub) + '</div>' : '')
+    // v3.786: uma caixa de seleção de departamento no lugar das abas
+    const deps = departamentos(), temDir = !!window.DIRETORIA && !deps.some(d => d.id === 'gDiretoria');
+    box.innerHTML = '<div class="as-tabs as-sel"><label for="ctDepSel">Departamento</label><select id="ctDepSel" class="as-dep" data-ct-sel="1"><option value="__ini">🏠 Início (todos)</option>' + (temDir ? '<option value="__dir"' + (cfg.nome === 'Diretoria' ? ' selected' : '') + '>🏛 Diretoria</option>' : '')
+      + deps.map(d => '<option value="' + E(d.id) + '"' + (d.nome === cfg.nome ? ' selected' : '') + '>' + E((d.icone ? d.icone + ' ' : '') + d.nome) + '</option>').join('') + '</select>' + (cfg.extra || '') + '</div>'
+      + '<div class="as-hero"><div class="as-orb"></div><div><h1>' + E(cfg.nome) + ': <b>' + E(cfg.destaque) + '</b>.</h1>' + ''
       + '<div class="dp-nums">' + (cfg.nums || []).map(n => '<div><b>' + n[0] + '</b>' + E(n[1]) + '</div>').join('') + '</div></div></div>'
       + '<div class="as-body"><div class="as-left">' + cfg.faixas.map(banda).join('') + '</div></div>'; }
   function cartoesDe(L, rotulo) { return '<div class="as-mini ct-carr" tabindex="0" role="list" aria-label="' + E(rotulo) + '">' + L.map(i => '<div class="m" role="listitem" tabindex="0" data-ct-tela="' + E(i.tela) + '" title="Abrir ' + E(i.nome) + '"><div class="tp">' + E(i.tp || '') + '</div><b>' + E((i.icone ? i.icone + ' ' : '') + i.nome) + '</b><small>' + E(i.desc || '') + '</small></div>').join('') + '</div>'; }
