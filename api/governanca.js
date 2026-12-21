@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import * as O from '../lib/governanca-obs.js';
 import * as SN from '../lib/governanca-sensor.js';
 import { analisarInvasao } from '../lib/governanca-invasao.js';
+import * as PV from '../lib/governanca-privacidade.js'; // v3.785: Privacidade (documentos, matrizes e plano de ação do questionário)
 import { analisarLogs, K_LOG, mascarar } from '../lib/governanca-logs.js';   // v3.782: análise de logs com interpretação e sugestão de solução   // v3.779: análise de invasão por etapa
 // api/governanca.js — v3.759 · GOVERNANÇA DE IA (só administrador)
 // POST painel {mes?, dias?}      → os quatro blocos de uma vez: inventário/observabilidade, FinOps, segurança e políticas + alertas
@@ -230,6 +231,28 @@ async function politicaSalvar(b, login) {
   return { politica: nova };
 }
 
+// ── v3.785: Privacidade (documentos) — questionário de privacidade: perguntas, documentos para baixar, dados da empresa e plano de ação ──
+const _hojeSP = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+async function privEstado() { const e = await SN.kvLer(PV.K_ESTADO); return e && typeof e === 'object' ? e : {}; }
+async function privAtividades() { const l = await SN.kvLer(K_ATV); return Array.isArray(l) ? l : O.ATIVIDADES_PADRAO.slice(); }
+async function privVer() { return { privacidade: PV.painel({ estado: await privEstado(), hoje: _hojeSP() }) }; }
+async function privCfgSalvar({ cfg }, login) { const e = await privEstado(); e.cfg = PV.cfgLimpa(cfg || {}); await SN.kvGravar(PV.K_ESTADO, e); await TR.registrar({ u: login, o: 'governanca:priv_cfg', t: 'politica', d: 'dados da empresa dos documentos de privacidade' }); return privVer(); }
+async function privAcaoSalvar({ id, status, dono, prazo, obs }, login) { const base = PV.ACOES.find(a => a.id === id); if (!base) throw Object.assign(new Error('Ação desconhecida'), { status: 400 });
+  const e = await privEstado(); e.acoes = e.acoes || {}; const ant = e.acoes[id] || {}; const n = PV.acaoLimpa(base, { ...ant, ...(status !== undefined ? { status } : {}), ...(dono !== undefined ? { dono } : {}), ...(prazo !== undefined ? { prazo } : {}), ...(obs !== undefined ? { obs } : {}) });
+  e.acoes[id] = { status: n.status, dono: n.dono, prazo: n.prazo, obs: n.obs, ...(n.status === 'concluída' ? { concluida_em: ant.concluida_em || _hojeSP() } : {}) };
+  await SN.kvGravar(PV.K_ESTADO, e); await TR.registrar({ u: login, o: 'governanca:priv_acao', t: 'politica', d: id + ' → ' + n.status }); return privVer(); }
+async function privDocAprovar({ id, aprovar }, login) { if (!PV.DOCS.some(d => d.id === id)) throw Object.assign(new Error('Documento desconhecido'), { status: 400 });
+  const e = await privEstado(); e.docs = e.docs || {}; if (aprovar === false) delete e.docs[id]; else e.docs[id] = { aprovado_em: _hojeSP(), aprovado_por: login || 'administrador' };
+  await SN.kvGravar(PV.K_ESTADO, e); await TR.registrar({ u: login, o: 'governanca:priv_aprovar', t: 'politica', d: id + (aprovar === false ? ' voltou a minuta' : ' aprovado') }); return privVer(); }
+// devolve o arquivo pronto (Word ou planilha). id = um documento, ou "dossie" para todos em um arquivo só. Cada download fica na trilha.
+async function privBaixar({ id, formato }, login) {
+  const estado = await privEstado(), ctx = { cfg: estado.cfg || {}, estado, atividades: await privAtividades(), hoje: _hojeSP() }; let arq;
+  if (id === 'dossie') { const docs = PV.DOCS.map(d => PV.docMontar(d.id, ctx)); arq = { nome: 'Dossie-de-privacidade-e-protecao-de-dados-v' + PV.VERSAO_DOCS + '.doc', mime: 'application/msword', conteudo: PV.htmlWord(docs, 'Dossiê de privacidade e proteção de dados') }; }
+  else { const d = PV.docMontar(String(id || ''), ctx); arq = formato === 'csv' ? { nome: PV.nomeArquivo(d, 'csv'), mime: 'text/csv;charset=utf-8', conteudo: PV.csvMatriz(d) } : { nome: PV.nomeArquivo(d, 'doc'), mime: 'application/msword', conteudo: PV.htmlWord(d) }; arq.pendencias = d.pendencias; }
+  await TR.registrar({ u: login, o: 'governanca:priv_baixar', t: 'acao', d: 'baixou ' + arq.nome }); return { arquivo: arq };
+}
+async function privPrevia({ id }) { const estado = await privEstado(); return { previa: PV.docMontar(String(id || ''), { cfg: estado.cfg || {}, estado, atividades: await privAtividades(), hoje: _hojeSP() }) }; }
+
 async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method === 'OPTIONS') return res.status(200).end();
@@ -244,6 +267,7 @@ async function handler(req, res) {
     const A = { painel: () => painel(b), trilha: () => trilha(b), politica_salvar: () => politicaSalvar(b, quem(req)), politica_obs_salvar: () => politicaObsSalvar(b, quem(req)),
       fonte_salvar: () => fonteSalvar(b, quem(req)), fonte_excluir: () => fonteExcluir(b, quem(req)), dados_perfilar: () => dadosPerfilar({}), lgpd_salvar: () => lgpdSalvar(b, quem(req)),
       alerta_teste: () => despachar([{ nivel: 'erro', chave: 'teste', titulo: 'Teste de alerta da Governança', texto: 'Se você recebeu esta mensagem, o canal está funcionando. Pedido por ' + (quem(req) || 'administrador') + '.' }], { teste: true }),
+      priv_ver: () => privVer(), priv_cfg_salvar: () => privCfgSalvar(b, quem(req)), priv_acao_salvar: () => privAcaoSalvar(b, quem(req)), priv_doc_aprovar: () => privDocAprovar(b, quem(req)), priv_baixar: () => privBaixar(b, quem(req)), priv_previa: () => privPrevia(b),
       avaliar_agora: () => avaliarAmostras({ max: 6 }), conversar: () => conversar(b, req), vigia_rodar: () => vigia() };
     if (!A[b.action]) return res.status(400).json({ success: false, error: 'Ação desconhecida' });
     return res.status(200).json({ success: true, ...(await A[b.action]()) });

@@ -37,7 +37,7 @@
 .gov svg{display:block;width:100%;height:auto;}`;
     document.head.appendChild(st);
   }
-  const ABAS = [['geral', 'Visão geral'], ['processos', 'Processos'], ['dados', 'Dados'], ['lgpd', 'LGPD'], ['iaresp', 'IA responsável'], ['seguranca', 'Segurança e ameaças'], ['logs', 'Logs e erros'], ['inventario', 'Inventário'], ['finops', 'FinOps de IA'], ['politicas', 'Políticas e alertas'], ['chat', '🤖 IA de Governança']];
+  const ABAS = [['geral', 'Visão geral'], ['processos', 'Processos'], ['dados', 'Dados'], ['lgpd', 'LGPD'], ['priv', 'Privacidade (documentos)'], ['iaresp', 'IA responsável'], ['seguranca', 'Segurança e ameaças'], ['logs', 'Logs e erros'], ['inventario', 'Inventário'], ['finops', 'FinOps de IA'], ['politicas', 'Políticas e alertas'], ['chat', '🤖 IA de Governança']];
   const vz = t => `<div class="gov-vz">${esc(t)}</div>`;
   const tabela = (cab, linhas, vazio) => linhas.length ? `<div class="gov-rol"><table class="gov-t"><thead><tr>${cab.map(c => `<th${c[1] ? ' class="n"' : ''}>${esc(c[0])}</th>`).join('')}</tr></thead><tbody>${linhas.join('')}</tbody></table></div>` : vz(vazio || 'Nada para mostrar.');
 
@@ -155,7 +155,7 @@
   }
   const ACOES_PG = 's1acoessis';
   const X = k => D => window.GOVX ? GOVX[k](D) : vz('Carregando…');
-  const VISTA = { geral, inventario, finops, seguranca, politicas, processos: X('processos'), dados: X('dados'), lgpd: X('lgpd'), iaresp: X('iaresp'), chat: X('chat'), logs: X('logs') };
+  const VISTA = { geral, inventario, finops, seguranca, politicas, processos: X('processos'), dados: X('dados'), lgpd: X('lgpd'), iaresp: X('iaresp'), chat: X('chat'), logs: X('logs'), priv: D => window.GOVP ? GOVP.vista(D) : vz('Carregando…') };
 
   function desenhar() {
     const box = $('govApp'); if (!box) return; css();
@@ -166,9 +166,11 @@
     else corpo = VISTA[S.aba](S.D) + `<div style="color:var(--t3);font-size:10px;">Lido em ${dh(S.D.gerado_em)}.</div>`;
     box.innerHTML = `<div class="gov">${abas}${corpo}</div>`;
   }
+  // v3.785: aba Privacidade (documentos) — public/governanca-priv-ui.js
+  function carregarP() { return new Promise(ok => { if (window.GOVP) return ok(); const s = document.createElement('script'); s.src = '/governanca-priv-ui.js?v=' + encodeURIComponent(window.__ATX_BUILD_ID__ || Date.now()); s.onload = ok; s.onerror = () => { s.remove(); ok(); }; document.head.appendChild(s); }); }
   function carregarX() { return new Promise(ok => { if (window.GOVX) return ok(); const s = document.createElement('script'); s.src = '/governanca-obs-ui.js?v=' + encodeURIComponent(window.__ATX_BUILD_ID__ || Date.now()); s.onload = ok; s.onerror = () => { s.remove(); ok(); }; document.head.appendChild(s); }); }
   async function abrir(forcar) {
-    desenhar(); if (S.carregando || (S.D && !forcar)) return; S.carregando = true; S.erro = ''; await carregarX();
+    desenhar(); if (S.carregando || (S.D && !forcar)) return; S.carregando = true; S.erro = ''; await carregarX(); await carregarP();
     try { const d = await api('painel', { mes: S.mes || undefined, dias: S.t.dias }); S.D = d.governanca; S.trilha = null; if (forcar && S.D) nota('Governança atualizada'); }
     catch (e) { S.erro = e.message; if (!S.D) S.D = null; }
     S.carregando = false; desenhar();
