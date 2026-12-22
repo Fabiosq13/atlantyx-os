@@ -1,6 +1,7 @@
 import { comGuarda } from '../lib/qa-guard.js';
 const _hojeBRf = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }); // v3.231: hoje em Brasília
 import { termoPendencias, previsaoPagamento, dia as _diaT, PRAZO_TERMO_DIAS as _PRAZO_TERMO } from '../lib/termo-regras.js'; // v3.129
+import * as TREP from '../lib/termo-repetir.js'; // v3.787: repetir um termo nos meses seguintes
 import { mesmoTermo as _mesmoTermo, mesDoPeriodo as _mesDoPeriodo } from '../lib/termo-periodo.js'; // v3.753: termo recorrente — mesmo número em meses diferentes não é duplicado
 import * as RET from '../lib/retencao-fatura.js'; // v3.246: fatura já descontada do imposto retido
 
@@ -575,6 +576,22 @@ async function termoList({ status, mes, ano, periodo_texto, pag_de, pag_ate, nf 
     anos_disponiveis: anosDisponiveis, filtro_aplicado: { mes: mes || null, ano: ano || null, periodo_texto: periodo_texto || null, pag_de: pag_de || null, pag_ate: pag_ate || null, nf: nf || null } };
 }
 
+// v3.787: repete um termo nos meses pedidos, já em Elaboração, com cabeçalho e rateio do termo de origem e SEM nota fiscal,
+// pagamento, fatura do QuickBooks ou conciliação. Mês que já tem termo do mesmo projeto é pulado (rodar duas vezes não duplica).
+// simular=true só devolve o plano, sem criar nada. Regras e testes: lib/termo-repetir.js.
+async function termoRepetir({ id, de, ate, simular = false } = {}) {
+  if (!id) throw new Error('id obrigatório');
+  const sql = await getSql(); const o = await termoGet({ id }); const t = o.termo, emps = o.empresas || [];
+  const existentes = await sql`SELECT id, numero_termo, projeto, status, periodo_medicao FROM termos_faturamento WHERE COALESCE(status,'') <> 'cancelado' ORDER BY criado_em DESC NULLS LAST LIMIT 2000`;
+  const plano = TREP.planejar(t, existentes, de, ate); TREP.copiaDoMes(t, emps, plano.criar[0] || de);   // valida o rateio antes de criar qualquer coisa
+  const base = { origem: { id: t.id, numero_termo: t.numero_termo, projeto: t.projeto, periodo_medicao: t.periodo_medicao, status: t.status, valor_total: num(t.valor_total_termo), empresas: emps.length }, pular: plano.pular.map(p => ({ ...p, mes_br: TREP.mesBR(p.mes) })) };
+  if (simular) return { ...base, simulado: true, criar: plano.criar.map(m => ({ mes: m, mes_br: TREP.mesBR(m), periodo_medicao: TREP.periodoDoMes(t.periodo_medicao, m) })) };
+  const criados = [], falhas = [];
+  for (const m of plano.criar) { try { const r = await termoImportar({ ...TREP.copiaDoMes(t, emps, m), forcar_duplicado: true }); criados.push({ mes: m, mes_br: TREP.mesBR(m), id: r.termo && r.termo.id, numero_termo: r.numero_gerado || (r.termo && r.termo.numero_termo), periodo_medicao: r.termo && r.termo.periodo_medicao }); }
+    catch (e) { falhas.push({ mes: m, mes_br: TREP.mesBR(m), erro: String(e.message || e).slice(0, 200) }); } }
+  console.log(`[Faturamento] Termo ${t.numero_termo || t.id} repetido: ${criados.length} criado(s), ${plano.pular.length} pulado(s), ${falhas.length} falha(s)`);
+  return { ...base, criados, falhas };
+}
 async function termoGet({ id } = {}) {
   if (!id) throw new Error('id obrigatório');
   const sql = await getSql();
@@ -2026,6 +2043,7 @@ async function handler(req, res) {
     termo_reabrir:            () => termoReabrir(payload),
     termo_migrar_pagos:       () => termoMigrarPagos(payload),
     termo_get:                 () => termoGet(payload),
+    termo_repetir:             () => termoRepetir(payload),
     termo_mover:               () => termoMover(payload),
     termo_editar:              () => termoEditar(payload),
     termo_ultimo_rateio:       () => termoUltimoRateio(payload),

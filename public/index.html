@@ -25390,6 +25390,7 @@ async function abrirDetalheTermo(id, opt = {}) {
           ${t.status === 'concluido' ? `<button class="btn" onclick="_fatAvancar('${t.id}','pago')" title="Reabrir — volta para Pago">↩ Voltar p/ Pago</button>` : ''}
           <button class="btn btn-p" onclick="fatEnviarNfEmail('${t.id}')" title="Envia ao cliente, por e-mail, as notas fiscais anexadas a este termo">📧 Enviar notas fiscais</button>
           <button class="btn" style="color:var(--gold);border-color:var(--gold);" onclick="abrirEdicaoTermo('${t.id}')">✎ Editar termo</button>
+          <button class="btn" onclick="_fatRepetir('${t.id}')" title="Cria este termo nos meses que você escolher, já em Elaboração, sem a nota fiscal">🔁 Repetir nos meses…</button>
           <button class="btn" style="color:var(--red);margin-left:auto;" onclick="_fatExcluir('${t.id}')">🗑 Excluir termo</button>
         </div>
         ${t.nf_status && t.status !== 'elaboracao' ? `<div style="margin-bottom:10px;padding:8px 12px;border-radius:7px;font-size:11px;background:${t.nf_status==='completo'?'rgba(34,211,163,.1);border:1px solid var(--green,#22d3a3)':t.nf_status==='divergente'?'rgba(255,80,80,.1);border:1px solid var(--red)':'rgba(245,185,75,.1);border:1px solid var(--gold)'};">
@@ -25510,6 +25511,30 @@ async function _fatAvancar(id, status) {
   }
 }
 async function _fatAprovar(id) { const por = prompt('Aprovado por:', ''); if (por === null) return; try { await fatApi('termo_aprovar', { id, aprovado_por: por }); toast('Termo aprovado', 'success'); carregarKanbanFaturamento(); await abrirDetalheTermo(id); } catch (e) { toast('Erro: ' + e.message, 'error'); } }
+// v3.787: repetir o termo nos meses escolhidos (cria em Elaboração, com os dados do termo e sem a nota fiscal). Primeiro mostra o plano, depois cria.
+let _fatRep = null;
+function _fatRepFechar() { const m = document.getElementById('fatRepModal'); if (m) m.remove(); _fatRep = null; }
+function _fatRepDesenhar() {
+  const R = _fatRep; if (!R) return; let m = document.getElementById('fatRepModal'); if (!m) { m = document.createElement('div'); m.id = 'fatRepModal'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-label', 'Repetir termo nos meses');
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10050;display:flex;align-items:flex-start;justify-content:center;padding:6vh 12px;overflow-y:auto;'; m.onclick = e => { if (e.target === m) _fatRepFechar(); }; document.body.appendChild(m); }
+  const e = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])), P = R.plano, F = R.feito, inp = 'font:inherit;font-size:14px;padding:8px 10px;border-radius:8px;border:1px solid var(--bd);background:var(--bg2);color:var(--t1);min-height:40px;';
+  const lista = (tit, L, cor, f) => L && L.length ? `<div style="margin-top:12px;"><b style="font-size:12.5px;color:${cor};">${tit} (${L.length})</b><div style="font-size:12.5px;line-height:1.7;margin-top:3px;">${L.map(f).join('<br>')}</div></div>` : '';
+  m.innerHTML = `<div style="background:var(--bg1,#11161a);color:var(--t1);border:1px solid var(--bd);border-radius:12px;max-width:560px;width:100%;padding:20px 22px;">
+    <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;"><div><div style="font:800 16px var(--H);">🔁 Repetir termo nos meses</div><div style="font-size:12px;color:var(--t2);margin-top:3px;">Cria um termo por mês, na etapa <b>Elaboração</b>, com o cabeçalho e o rateio deste termo. Não copia nota fiscal, pagamento nem fatura do QuickBooks.</div></div><button class="btn" onclick="_fatRepFechar()" aria-label="Fechar">✕</button></div>
+    ${F ? '' : `<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:14px;align-items:flex-end;"><label style="font-size:11.5px;color:var(--t2);display:flex;flex-direction:column;gap:4px;">Do mês<input id="fatRepDe" type="month" value="${e(R.de)}" style="${inp}"></label><label style="font-size:11.5px;color:var(--t2);display:flex;flex-direction:column;gap:4px;">Até o mês<input id="fatRepAte" type="month" value="${e(R.ate)}" style="${inp}"></label><button class="btn" onclick="_fatRepSimular()" ${R.ocupado ? 'disabled' : ''}>${R.ocupado === 'sim' ? 'Conferindo…' : 'Conferir'}</button></div>`}
+    ${R.erro ? `<div role="alert" style="margin-top:12px;color:var(--red);font-size:12.5px;">${e(R.erro)}</div>` : ''}
+    ${P && !F ? `<div style="margin-top:14px;font-size:12.5px;">Origem: termo nº <b>${e(P.origem.numero_termo || '—')}</b> · ${e(P.origem.projeto || '')} · ${e(P.origem.periodo_medicao || '')} · ${P.origem.empresas} empresa(s) no rateio · R$ ${Number(P.origem.valor_total || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</div>
+      ${lista('Serão criados', P.criar, 'var(--green)', x => e(x.mes_br) + ' — período ' + e(x.periodo_medicao))}${lista('Não serão criados', P.pular, 'var(--gold)', x => e(x.mes_br) + ' — ' + e(x.motivo))}
+      <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap;"><button class="btn btn-p" onclick="_fatRepCriar()" ${R.ocupado || !P.criar.length ? 'disabled' : ''}>${R.ocupado === 'criar' ? 'Criando…' : P.criar.length ? 'Criar ' + P.criar.length + ' termo(s) em Elaboração' : 'Nada a criar neste intervalo'}</button><button class="btn" onclick="_fatRepFechar()">Cancelar</button></div>` : ''}
+    ${F ? `${lista('Criados em Elaboração', F.criados, 'var(--green)', x => e(x.mes_br) + ' — termo nº ' + e(x.numero_termo || '—') + ' · ' + e(x.periodo_medicao || ''))}${lista('Já existiam', F.pular, 'var(--gold)', x => e(x.mes_br) + ' — ' + e(x.motivo))}${lista('Não foi possível criar', F.falhas, 'var(--red)', x => e(x.mes_br) + ' — ' + e(x.erro))}
+      <div style="font-size:12px;color:var(--t2);margin-top:12px;">Confira em cada termo o valor já faturado e o saldo do contrato: eles foram copiados do termo de origem.</div><div style="margin-top:14px;"><button class="btn btn-p" onclick="_fatRepFechar()">Fechar</button></div>` : ''}</div>`;
+}
+function _fatRepetir(id) { const h = new Date(), p = n => String(n).padStart(2, '0'), de = h.getFullYear() + '-' + p(h.getMonth() + 1), f = new Date(h.getFullYear(), h.getMonth() + 12, 1); _fatRep = { id, de, ate: f.getFullYear() + '-' + p(f.getMonth() + 1), plano: null, feito: null, erro: '', ocupado: '' }; _fatRepDesenhar(); }
+function _fatRepLer() { const d = document.getElementById('fatRepDe'), a = document.getElementById('fatRepAte'); if (d) _fatRep.de = d.value; if (a) _fatRep.ate = a.value; }
+async function _fatRepSimular() { const R = _fatRep; if (!R) return; _fatRepLer(); R.erro = ''; R.plano = null; R.ocupado = 'sim'; _fatRepDesenhar();
+  try { R.plano = await fatApi('termo_repetir', { id: R.id, de: R.de, ate: R.ate, simular: true }); } catch (e) { R.erro = e.message; } R.ocupado = ''; _fatRepDesenhar(); }
+async function _fatRepCriar() { const R = _fatRep; if (!R || !R.plano) return; R.erro = ''; R.ocupado = 'criar'; _fatRepDesenhar();
+  try { R.feito = await fatApi('termo_repetir', { id: R.id, de: R.de, ate: R.ate }); toast(R.feito.criados.length + ' termo(s) criado(s) em Elaboração', 'success'); try { carregarKanbanFaturamento(); } catch (_) {} } catch (e) { R.erro = e.message; } R.ocupado = ''; _fatRepDesenhar(); }
 async function _fatExcluir(id) { if (!confirm('Excluir este termo e todos os dados de rateio/notas? Ação não pode ser desfeita.')) return; try { await fatApi('termo_excluir', { id }); toast('Termo excluído', 'info'); document.getElementById('fatDetalhe').style.display='none'; carregarKanbanFaturamento(); } catch (e) { toast('Erro: ' + e.message, 'error'); } }
 // v1.33: ajustar manualmente a data de emissão da NF ou de pagamento
 async function _fatDesmarcarPago(empresaId, empresa) {
@@ -38192,7 +38217,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.786] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.787] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -38208,7 +38233,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.786';
+window.__ATX_BUILD_ID__ = 'ATX-v3.787';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 // v3.690: vale também depois do login (quando o perfil é aplicado) — só enquanto o usuário ainda não navegou por conta própria
 window._abrirCasa = () => { try { if (window._casaFeita || !/^#?$/.test(location.hash) || !document.getElementById('page-dash')?.classList.contains('active')) return; if (typeof _navHist !== 'undefined' && _navHist.length) return; const d = window._telaCasa ? window._telaCasa() : 's0assuntos'; if (d !== 'dash') { nav(d, document.querySelector('.sbi[onclick*="\'' + d + '\'"]')); if (document.getElementById('page-' + d)?.classList.contains('active')) { window._casaFeita = true; try { _navHist.length = 0; } catch (_) {} } } } catch (_) {} };
