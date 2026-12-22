@@ -25516,10 +25516,10 @@ let _fatRep = null;
 function _fatRepFechar() { const m = document.getElementById('fatRepModal'); if (m) m.remove(); _fatRep = null; }
 function _fatRepDesenhar() {
   const R = _fatRep; if (!R) return; let m = document.getElementById('fatRepModal'); if (!m) { m = document.createElement('div'); m.id = 'fatRepModal'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-label', 'Repetir termo nos meses');
-    m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10050;display:flex;align-items:flex-start;justify-content:center;padding:6vh 12px;overflow-y:auto;'; m.onclick = e => { if (e.target === m) _fatRepFechar(); }; document.body.appendChild(m); }
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10050;display:flex;align-items:flex-start;justify-content:center;padding:6vh 12px;overflow-y:auto;box-sizing:border-box;'; m.onclick = e => { if (e.target === m) _fatRepFechar(); }; document.body.appendChild(m); }
   const e = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])), P = R.plano, F = R.feito, inp = 'font:inherit;font-size:14px;padding:8px 10px;border-radius:8px;border:1px solid var(--bd);background:var(--bg2);color:var(--t1);min-height:40px;';
   const lista = (tit, L, cor, f) => L && L.length ? `<div style="margin-top:12px;"><b style="font-size:12.5px;color:${cor};">${tit} (${L.length})</b><div style="font-size:12.5px;line-height:1.7;margin-top:3px;">${L.map(f).join('<br>')}</div></div>` : '';
-  m.innerHTML = `<div style="background:var(--bg1,#11161a);color:var(--t1);border:1px solid var(--bd);border-radius:12px;max-width:560px;width:100%;padding:20px 22px;">
+  m.innerHTML = `<div style="background:var(--bg2);color:var(--t1);border:1px solid var(--bd2);border-radius:12px;max-width:560px;width:100%;box-sizing:border-box;min-width:0;padding:20px 22px;overflow-wrap:anywhere;box-shadow:0 12px 40px rgba(0,0,0,.35);">
     <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;"><div><div style="font:800 16px var(--H);">🔁 Repetir termo nos meses</div><div style="font-size:12px;color:var(--t2);margin-top:3px;">Cria um termo por mês, na etapa <b>Elaboração</b>, com o cabeçalho e o rateio deste termo. Não copia nota fiscal, pagamento nem fatura do QuickBooks.</div></div><button class="btn" onclick="_fatRepFechar()" aria-label="Fechar">✕</button></div>
     ${F ? '' : `<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:14px;align-items:flex-end;"><label style="font-size:11.5px;color:var(--t2);display:flex;flex-direction:column;gap:4px;">Do mês<input id="fatRepDe" type="month" value="${e(R.de)}" style="${inp}"></label><label style="font-size:11.5px;color:var(--t2);display:flex;flex-direction:column;gap:4px;">Até o mês<input id="fatRepAte" type="month" value="${e(R.ate)}" style="${inp}"></label><button class="btn" onclick="_fatRepSimular()" ${R.ocupado ? 'disabled' : ''}>${R.ocupado === 'sim' ? 'Conferindo…' : 'Conferir'}</button></div>`}
     ${R.erro ? `<div role="alert" style="margin-top:12px;color:var(--red);font-size:12.5px;">${e(R.erro)}</div>` : ''}
@@ -38217,7 +38217,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.787] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.788] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -38233,7 +38233,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.787';
+window.__ATX_BUILD_ID__ = 'ATX-v3.788';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 // v3.690: vale também depois do login (quando o perfil é aplicado) — só enquanto o usuário ainda não navegou por conta própria
 window._abrirCasa = () => { try { if (window._casaFeita || !/^#?$/.test(location.hash) || !document.getElementById('page-dash')?.classList.contains('active')) return; if (typeof _navHist !== 'undefined' && _navHist.length) return; const d = window._telaCasa ? window._telaCasa() : 's0assuntos'; if (d !== 'dash') { nav(d, document.querySelector('.sbi[onclick*="\'' + d + '\'"]')); if (document.getElementById('page-' + d)?.classList.contains('active')) { window._casaFeita = true; try { _navHist.length = 0; } catch (_) {} } } } catch (_) {} };
