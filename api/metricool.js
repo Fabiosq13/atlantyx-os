@@ -4,7 +4,7 @@ import { linhasMeta, SCHEMA_META, listaObter, listaGravar } from '../lib/publico
 import { K_VIGENTE as K_PLANO_VIGENTE, escolherTrilha, briefingTrilha, trilhasCampanha } from '../lib/plano-estrategico.js'; // v3.240
 import { RE_CONTEUDO_FORA_ICP } from '../lib/icp.js';
 import * as LE from '../lib/linha-editorial.js'; // v3.755: linha editorial (parte das campanhas segue uma diretriz do fundador)
-import { extrairPost as _extrairPost, cortarFrase as _cortarFrase } from '../lib/post-texto.js'; // v3.752
+import { extrairPost as _extrairPost, cortarFrase as _cortarFrase, sanearTextoPost as _sanearTexto, textoPuro as _textoPuro, defeitoDePublicacao as _defeitoTexto } from '../lib/post-texto.js'; // v3.752
 import { candidatoRevisao, planoReparo, registrar as _reparoRegistrar, limiteSP as _reparoLimite, idMidia as _idMidia, textoNoFormato as _textoNoFormato } from '../lib/fila-reparo.js'; // v3.739 · v3.745
 import { META_CARGOS, classificarCargo as _clsCargo } from '../lib/icp.js';
 import { ICP_TEXTO, ICP_VERSAO, META_IDADE_MIN, META_IDADE_MAX, META_INTERESSES, META_COMPORT, META_SETOR, META_EXCLUIR } from '../lib/icp.js';
@@ -273,6 +273,23 @@ async function removerDuplicados({ aplicar = false, dias = 60, blog_id, ids = nu
 // v3.74: corpo LIMPO para reenviar um post ao Metricool. O GET devolve campos só de leitura (status por rede,
 // datas, ids, links públicos) que o PUT/POST recusam com "Type definition error ... PublicationStatusCode".
 const _msgMc = e => { const t = String(e?.message || e || ''); const m = t.match(/<(?:message|detail|description)>([^<]+)</i); return (m ? m[1] : t.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).trim().slice(0, 140); };
+// v3.789: conserta os posts JÁ AGENDADOS (página da empresa e perfil pessoal do fundador) cujo texto está com formato interno à mostra
+// ({ "texto": …, \n literal). Mesma data, redes e imagem; só o texto muda. O que não dá para consertar é listado, não apagado. aplicar:false só lista.
+async function corrigirTextoAgendados({ aplicar = false, dias = 45 } = {}) {
+  const TOKEN = process.env.METRICOOL_USER_TOKEN, USERID = process.env.METRICOOL_USER_ID, BLOG = process.env.METRICOOL_BLOG_ID;
+  if (!TOKEN || !USERID || !BLOG) throw new Error('Credenciais do Metricool ausentes');
+  const blogs = [{ id: String(BLOG), nome: 'página da empresa' }]; try { const c = await _liPessoalCfg(); if (c.blog_id && String(c.blog_id) !== String(BLOG)) blogs.push({ id: String(c.blog_id), nome: 'perfil pessoal' }); } catch (_) {}
+  const ag = new Date(), fim = new Date(Date.now() + dias * 864e5), f = d => d.toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }); const corrigidos = [], sem_conserto = [], falhas = [];
+  for (const b of blogs) { let lista = [];
+    try { const r = await mc(`/v2/scheduler/posts?userId=${USERID}&blogId=${b.id}&start=${f(ag)}T00:00:00&end=${f(fim)}T23:59:59&timezone=America/Sao_Paulo`, TOKEN); lista = Array.isArray(r) ? r : (r?.data || []); } catch (e) { falhas.push({ onde: b.nome, erro: String(e.message).substring(0, 160) }); continue; }
+    for (const p of lista) { const quando = Date.parse(String(p.publicationDate?.dateTime || p.publicationDate || '').substring(0, 19) + '-03:00'); if (p.published || !p.text || !(quando - Date.now() > 10 * 60e3)) continue;
+      const defeito = _defeitoTexto(p.text); if (!defeito) continue; const reg = { onde: b.nome, id: p.id, quando: String(p.publicationDate?.dateTime || '').substring(0, 16), defeito, antes: String(p.text).substring(0, 120) };
+      const novo = _textoPuro(p.text); if (!novo || novo.length < 20 || _defeitoTexto(novo)) { sem_conserto.push(reg); continue; }
+      if (!aplicar) { corrigidos.push({ ...reg, depois: novo.substring(0, 120), simulado: true }); continue; }
+      try { reg.novo_id = await _recriarSemDuplicar(p.id, _corpoPostMc(p, { text: novo, draft: !!p.draft, ...(p.autoPublish !== undefined ? { autoPublish: p.autoPublish } : {}) }), { USERID, BLOGID: b.id, TOKEN }); corrigidos.push({ ...reg, depois: novo.substring(0, 120) }); }
+      catch (e) { falhas.push({ ...reg, erro: String(e.message).substring(0, 160) }); } } }
+  return { corrigidos, sem_conserto, falhas, aplicado: !!aplicar };
+}
 function _corpoPostMc(fonte, extra) {
   const ok = ['text', 'firstCommentText', 'publicationDate', 'autoPublish', 'draft', 'shortener', 'mediaAltText', 'videoThumbnailMilliseconds', 'instagramData', 'facebookData', 'linkedinData', 'twitterData', 'pinterestData', 'youtubeData', 'tiktokData', 'gmbData', 'smartLinkData', 'saveExternalMediaFiles'];
   const c = {}; ok.forEach(k => { if (fonte[k] !== undefined && fonte[k] !== null) c[k] = fonte[k]; });
@@ -1903,9 +1920,10 @@ async function _espelharPessoal(body, { TOKEN, USERID, BLOGID }) {
   const c = await _liPessoalCfg(); if (!c.ativo || !c.blog_id || String(c.blog_id) === String(BLOGID)) return null;
   const copia = { ...body, providers: [{ network: 'LINKEDIN' }] }; delete copia.instagramData; delete copia.facebookData;
   // v3.486: no perfil pessoal o texto sai em 1ª pessoa (o fundador falando), não na voz da empresa
-  try { if (String(body.text || '').length > 40) { const t = String(await _claudeAuto('Você reescreve posts de LinkedIn da empresa Atlantyx para o perfil pessoal do fundador, Fabio Quintanilha (CEO). Responde só com o texto final.',
+  try { if (String(body.text || '').length > 40) { const t = String(await _claudeAuto('Você reescreve posts de LinkedIn da empresa Atlantyx para o perfil pessoal do fundador, Fabio Quintanilha (CEO). Responde só JSON: {"texto":"o post reescrito, com quebras de linha"}.',
     `Reescreva em 1ª PESSOA, como o Fabio falando ("eu vejo", "nos projetos que conduzi", "na Atlantyx a gente…"), tom de quem conversa com um par; mesmo assunto, mesma pergunta ou chamada final, mesmo tamanho (±15%), mesmas quebras de linha. Não invente fato, número nem cliente. Não use hashtag.\n\nPOST:\n${String(body.text).substring(0, 2500)}`, 900)).trim();
-    if (t.length > 40 && t.length <= 3000) copia.text = t; } } catch (_) {}
+    // v3.789: a chamada de IA devolve JSON ({"texto": "…"}) — o texto é tirado de dentro; se sobrar qualquer sinal de formato interno, vale o texto original da empresa
+    const limpo = _textoPuro(t); if (limpo.length > 40 && limpo.length <= 3000 && !_defeitoTexto(limpo)) copia.text = limpo; } } catch (_) {}
   // v3.695: cada espelhamento no perfil pessoal fica registrado (deu certo ou falhou), para o relatório diário do agente dizer se está publicando nos dois
   const reg = async o => { try { const L = (await _kvMc('mkt:linkedin_pessoal_log').catch(() => null)) || []; L.push({ em: new Date().toISOString(), quando: body.publicationDate?.dateTime || null, ...o }); await _kvMc('mkt:linkedin_pessoal_log', L.slice(-80)); } catch (_) {} };
   try { const r = await mc(`/v2/scheduler/posts?userId=${USERID}&blogId=${c.blog_id}`, TOKEN, 'POST', copia); await reg({ ok: true }); return { ok: true, blog_id: c.blog_id, metricool_id: r?.data?.id || r?.id || null }; }
@@ -2292,7 +2310,8 @@ async function handler(req, res) {
           if (ha > 60 * 60000) { await sql`INSERT INTO kv_store (key, value, updated_at) VALUES (${k}, '{}', NOW()) ON CONFLICT (key) DO UPDATE SET updated_at = NOW()`;
             const links = await trocarLinkAgendados({ aplicar: true, adicionar: true, dias: 30 }, req).catch(e => ({ erro: e.message }));
             const imgs = await corrigirImagensAgendadas({ dias: 30, aplicar: true }).catch(e => ({ erro: e.message }));
-            agendados = { links: { feitos: links.feitos?.length ?? links.erro, falhas: links.falhas?.length }, imagens: { corrigidos: imgs.corrigidos ?? imgs.erro, afetados: imgs.afetados?.length } };
+            const txts = await corrigirTextoAgendados({ aplicar: true, dias: 45 }).catch(e => ({ erro: e.message })); // v3.789
+            agendados = { textos: { corrigidos: txts.corrigidos?.length ?? txts.erro, sem_conserto: txts.sem_conserto?.length, falhas: txts.falhas?.length }, links: { feitos: links.feitos?.length ?? links.erro, falhas: links.falhas?.length }, imagens: { corrigidos: imgs.corrigidos ?? imgs.erro, afetados: imgs.afetados?.length } };
             await sql`INSERT INTO kv_store (key, value, updated_at) VALUES (${k}, ${JSON.stringify({ em: new Date().toISOString(), ...agendados })}, NOW()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`; } } catch (e) { agendados = { erro: e.message }; } }
       return res.status(200).json({ success: true, passos: out, aviso_fila: avisoFila, reparo_imagem: reparo, leads, icp, icp_conteudo: icpConteudo, agendados }); }
     catch (e) { return res.status(500).json({ success: false, error: e.message }); }
@@ -2404,6 +2423,7 @@ async function handler(req, res) {
     patrocinado_publico_atualizar: () => patrocinadoPublicoAtualizar(payload), // v3.214
     icp_auditar_planejados: () => icpAuditarPlanejados(payload), // v3.234
     icp_conteudo_log: async () => ({ log: (await _kvMc('mkt:icp_conteudo_log').catch(() => null)) || [], estado: await _kvMc('mkt:icp_conteudo').catch(() => null) }), // v3.235
+    corrigir_texto_agendados: async () => corrigirTextoAgendados({ aplicar: !!payload.aplicar, dias: parseInt(payload.dias) || 45 }),
     icp_guardiao: async () => ({ guarda: payload.executar ? await _icpGuardiao({ forcar: true }) : await _kvMc('mkt:meta:icp_guarda').catch(() => null) }), // v3.234
     story_texto:            () => storyTexto(payload),
     autocampanha_agendar_um:() => autoCampanhaAgendarUm(payload),
@@ -2698,6 +2718,9 @@ async function handler(req, res) {
 
 // helper — chamada à API Metricool
 async function mc(path, token, method = 'GET', body = null) {
+  // v3.789: TRAVA DE PUBLICAÇÃO — todo post criado ou alterado no Metricool passa por aqui. Texto com formato interno à mostra
+  // ({ "texto": …, \n literal, campos internos) é consertado; se não der para consertar, o envio é bloqueado com erro claro.
+  if (body && (method === 'POST' || method === 'PUT' || method === 'PATCH') && /^\/v2\/scheduler\/posts/.test(path) && typeof body.text === 'string' && body.text.trim()) body = { ...body, text: _sanearTexto(body.text) };
   const r = await fetch(MC_BASE + path, {
     method,
     headers: {
