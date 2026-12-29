@@ -8,6 +8,7 @@ import { salvarHistorico as salvarHistoricoS1 } from '../lib/historico-s1.js'; /
 import { K_VIGENTE, K_RASCUNHO, K_VERSOES, K_AJUSTES, planoInicial, planoNormalizar, planoSimular, planoResumoTexto, STATUS as ALV_STATUS, numBR } from '../lib/plano-estrategico.js'; // v3.240
 import * as EP from '../lib/estudio-produtos.js'; import * as ES from '../lib/estudio-simulador.js'; import * as EX from '../lib/estudio-escala.js'; import * as EI from '../lib/estudio-ia.js'; // v3.519: Estúdio de Produtos e Esteira (fase 1)
 import { moatObter, moatAnalisar, moatTeseSalvar, moatResumoTexto, K_MOAT } from '../lib/moat.js';   // v3.439
+import * as MAPA from '../lib/mapa-estrategico.js';   // v3.791: Mapa estratégico (desenho em uma folha, com IA de apoio)
 // api/estrategia.js — v3.151 · ESTRATÉGIA IA · trilha T3
 // • ATLAS, o estrategista-chefe: conversa por chat ou voz, com os números vivos da empresa (financeiro, comercial,
 //   projetos, ideias, Esteira de Demandas), as premissas estratégicas e o plano vigente.
@@ -597,6 +598,36 @@ async function salaAcoes({ sessao_id, itens = [], rito_id }) {
 }
 
 // ── v3.341: TRILHA GUIADA DA ESTRATÉGIA (5 anos) — só o fundador (perfil administrador) lê e grava ──
+// ── v3.791: MAPA ESTRATÉGICO — a estratégia em uma folha (blocos e setas), editável pelo fundador, com IA de apoio ──
+const _ehFundador = req => !(req.sessao && !req.sessao.admin && !req.sessao.perfil?.admin);
+async function mapaObter(req) { const salvo = await kv(MAPA.K_MAPA); const mapa = MAPA.mapaOuPadrao(salvo);
+  return { mapa, lacunas: MAPA.lacunas(mapa), tipos: MAPA.TIPOS, folha: { larg: MAPA.LARG, alt: MAPA.ALT }, inicial: !salvo, pode_editar: _ehFundador(req) }; }
+async function mapaSalvar(b, usuario, req) { const mapa = MAPA.mapaLimpo(b.mapa); if (!mapa.nos.length) throw Object.assign(new Error('O mapa precisa de pelo menos um bloco.'), { status: 400 });
+  await kv(MAPA.K_MAPA, { ...mapa, salvo_em: new Date().toISOString(), salvo_por: usuario || 'fundador' }); return mapaObter(req); }
+async function mapaRestaurar(req) { const sql = await getSql(); await sql`DELETE FROM kv_store WHERE key = ${MAPA.K_MAPA}`; return mapaObter(req); }
+// IA de apoio: responde sobre o mapa que está NA TELA (inclusive edição ainda não salva) e pode sugerir até 3 ajustes, que o fundador aplica ou não.
+async function mapaIA(b) {
+  const pergunta = String(b.pergunta || '').replace(/\s+/g, ' ').trim().substring(0, 600); if (pergunta.length < 3) throw Object.assign(new Error('Escreva a pergunta.'), { status: 400 });
+  const mapa = b.mapa ? MAPA.mapaOuPadrao(b.mapa) : MAPA.mapaOuPadrao(await kv(MAPA.K_MAPA)); const prem = await premissasCtx().catch(() => '');
+  const hist = (Array.isArray(b.historico) ? b.historico : []).slice(-6).map(h => ({ role: h.papel === 'ia' ? 'assistant' : 'user', content: String(h.texto || '').substring(0, 1200) })).filter(h => h.content);
+  while (hist.length && hist[0].role !== 'user') hist.shift();
+  const sys = `Você é o ATLAS, estrategista-chefe da Atlantyx, apoiando o fundador na leitura do MAPA ESTRATÉGICO: um desenho em uma folha em que cada bloco entrega algo para outro. Português do Brasil.
+Responda a pergunta de forma direta e específica para a Atlantyx, em até 170 palavras, com frases curtas. Cite os blocos pelo nome. Aponte o elo mais fraco quando fizer sentido.
+Nunca invente número, cliente ou fato: use só o MAPA e as PREMISSAS; quando faltar dado, diga qual dado falta.
+Sugira ajustes no desenho só quando a pergunta pedir melhoria ou houver uma lacuna clara: no máximo 3, usando os ids que estão entre colchetes.
+Devolva SOMENTE JSON: {"resposta":"texto em parágrafos curtos","sugestoes":[{"acao":"ligar","de":"id","para":"id","texto":"o que entrega, até 8 palavras"},{"acao":"criar","nome":"nome do bloco","tipo":"nucleo|motor|oferta|vertical|canal|ativo|meta","nota":"uma linha"}]}
+
+MAPA ATUAL:
+${MAPA.resumoTexto(mapa)}
+
+PONTOS SOLTOS DETECTADOS: ${MAPA.lacunas(mapa).filter(x => x.tipo !== 'sem_tela').map(x => x.texto).join(' ') || 'nenhum'}
+
+PREMISSAS E PLANO VIGENTE:
+${String(prem).substring(0, 7000)}`;
+  const t = await claude(sys, [...hist, { role: 'user', content: pergunta }], 1100);
+  return MAPA.respostaIA(t, mapa);
+}
+
 function soFundador(req) {
   if (req.sessao && !req.sessao.admin && !req.sessao.perfil?.admin) throw Object.assign(new Error('A trilha guiada da estratégia é só do fundador (perfil administrador).'), { status: 403 });
 }
@@ -888,6 +919,7 @@ async function handler(req, res) {
       sim_propostas: () => (soFundador(req), EX.propostasListar({ kv })), sim_proposta_salvar: () => (soFundador(req), EX.propostaSalvar({ kv }, b, usuario)), sim_proposta_decidir: () => (soFundador(req), EX.propostaDecidir({ kv }, b, usuario)),
       sim_catalogo: () => (soFundador(req), EX.catalogoObter({ kv })), sim_catalogo_congelar: () => (soFundador(req), EX.catalogoCongelar({ kv }, b, usuario)), sim_catalogo_descongelar: () => (soFundador(req), EX.catalogoDescongelar({ kv }, b, usuario)), sim_esteira_salvar: () => (soFundador(req), EP.esteiraSalvar({ kv }, b, usuario)), sim_esteira_excluir: () => (soFundador(req), EP.esteiraExcluir({ kv }, b)), sim_esteira_previa: () => (soFundador(req), EP.esteiraPrevia({ kv }, b)), sim_calcular: () => (soFundador(req), EP.previa({ kv }, b)), sim_sementes: () => (soFundador(req), EP.carregarSementes({ kv }, usuario)),
       moat_tese_salvar: () => (soFundador(req), moatTeseSalvar({ kv }, b, usuario)),
+      mapa_obter: () => mapaObter(req), mapa_salvar: () => (soFundador(req), mapaSalvar(b, usuario, req)), mapa_restaurar: () => (soFundador(req), mapaRestaurar(req)), mapa_ia: () => mapaIA(b),   // v3.791
       norte_plano: () => nortePlano(usuario), norte_obter: async () => ({ plano: await kv('norte:plano'), tem_proposito: !!(await kv('proposito')) }),
       sala_abrir: () => salaAbrir(b), sala_rodada: () => salaRodada(b), sala_sintese: () => salaSintese(b), sala_aprovar: () => salaAprovar(b, usuario), sala_acoes: () => salaAcoes(b),
       sala_obter: async () => ({ sessao: (await sql`SELECT * FROM est_sessoes WHERE id=${b.id}`)[0] || null }),

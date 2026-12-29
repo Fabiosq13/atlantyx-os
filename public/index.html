@@ -1052,6 +1052,7 @@ body.mn2 .topbar #atxUsuario{font-family:Montserrat,sans-serif;font-weight:600;c
       <div class="sbi s1" onclick="nav('s1proposito',this)">2.2 &#9670; Propósito + metas pessoais</div>
       <div class="sbi s1" onclick="window._estAbaInicial='atlas';nav('s0estrategia',this)">2.3 &#129504; ATLAS · Estrategista <span class="nbx gn">voz</span></div>
       <div class="sbi s1" onclick="window._estAbaInicial='conselho';nav('s0estrategia',this)">2.3b &#127963;&#65039; Sala do Conselho · todos os agentes <span class="nbx pu">IA</span></div>
+      <div class="sbi s1" onclick="window._estAbaInicial='mapa';nav('s0estrategia',this)">2.3a &#128376; Mapa estratégico · tudo em uma folha <span class="nbx gn">novo</span></div>
       <div class="sbi s1" onclick="window._estAbaInicial='moat';nav('s0estrategia',this)">2.3c &#127984; Moat · fosso competitivo <span class="nbx gn">novo</span></div>
       <div class="sbi s1" onclick="nav('s1cenarios',this)">2.4 &#128301; Cenários</div>
     </div>
@@ -38220,7 +38221,7 @@ async function salvarMetricasManuais() {
 // Assim se /api/health não existir ainda, NADA da UI é afetada.
 // ═══════════════════════════════════════════════════════════════════════════
 
-console.log('%c[ATLANTYX v3.790] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
+console.log('%c[ATLANTYX v3.791] JavaScript carregado com sucesso', 'color: var(--green); font-weight: bold; font-size: 14px;');
 
 // FIX v1.4.5: handler global de erros — captura TUDO que dá errado no browser
 // e mostra no log da UI. Assim erros silenciosos ficam visíveis.
@@ -38236,7 +38237,7 @@ window.addEventListener('unhandledrejection', function(evt) {
 });
 
 // Placeholder fixo do build ID — atualizado só se o usuário clicar
-window.__ATX_BUILD_ID__ = 'ATX-v3.790';
+window.__ATX_BUILD_ID__ = 'ATX-v3.791';
 // v3.565: a tela Assuntos · ATLAS é a primeira a abrir (o Dashboard continua em "Início" e no menu)
 // v3.690: vale também depois do login (quando o perfil é aplicado) — só enquanto o usuário ainda não navegou por conta própria
 window._abrirCasa = () => { try { if (window._casaFeita || !/^#?$/.test(location.hash) || !document.getElementById('page-dash')?.classList.contains('active')) return; if (typeof _navHist !== 'undefined' && _navHist.length) return; const d = window._telaCasa ? window._telaCasa() : 's0assuntos'; if (d !== 'dash') { nav(d, document.querySelector('.sbi[onclick*="\'' + d + '\'"]')); if (document.getElementById('page-' + d)?.classList.contains('active')) { window._casaFeita = true; try { _navHist.length = 0; } catch (_) {} } } } catch (_) {} };
