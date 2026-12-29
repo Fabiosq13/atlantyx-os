@@ -601,7 +601,24 @@ async function salaAcoes({ sessao_id, itens = [], rito_id }) {
 // ── v3.791: MAPA ESTRATÉGICO — a estratégia em uma folha (blocos e setas), editável pelo fundador, com IA de apoio ──
 const _ehFundador = req => !(req.sessao && !req.sessao.admin && !req.sessao.perfil?.admin);
 async function mapaObter(req) { const salvo = await kv(MAPA.K_MAPA); const mapa = MAPA.mapaOuPadrao(salvo);
-  return { mapa, lacunas: MAPA.lacunas(mapa), tipos: MAPA.TIPOS, folha: { larg: MAPA.LARG, alt: MAPA.ALT }, inicial: !salvo, pode_editar: _ehFundador(req) }; }
+  // v3.792: produtos do catálogo do Estúdio (para virar bloco com um toque) e quantos blocos do desenho inicial ainda não estão no mapa salvo
+  let catalogo = []; try { catalogo = ((await kv('sim:produtos')) || []).filter(p => p && p.nome && p.status !== 'pausado').slice(0, 40).map(p => ({ nome: String(p.nome).substring(0, 60), tipo: p.tipo === 'projeto' ? 'servico' : 'produto' })); } catch (_) {}
+  return { mapa, lacunas: MAPA.lacunas(mapa), tipos: MAPA.TIPOS, folha: { larg: MAPA.LARG, alt: MAPA.ALT }, inicial: !salvo, pode_editar: _ehFundador(req), catalogo, faltam: salvo ? MAPA.faltantes(mapa).map(n => n.nome) : [] }; }
+async function mapaTrazer(b) { return { mapa: MAPA.mesclarPadrao(MAPA.mapaOuPadrao(b.mapa)) }; }
+// ideias de produtos e projetos que o mercado pratica com margem alta — com pesquisa na web; nada entra no mapa sem o fundador adicionar e salvar
+async function mapaIdeias(b) {
+  const mapa = b.mapa ? MAPA.mapaOuPadrao(b.mapa) : MAPA.mapaOuPadrao(await kv(MAPA.K_MAPA)); const prem = await premissasCtx().catch(() => '');
+  const sys = `Você é o ATLAS, estrategista-chefe da Atlantyx (empresa brasileira de IA, dados e analytics para grandes e médias empresas). Português do Brasil.
+Tarefa: pesquise na web e proponha de 4 a 6 PRODUTOS ou PROJETOS/SERVIÇOS que o mercado de IA, dados e automação pratica com MARGEM ALTA e que cabem na Atlantyx, partindo do que ela já tem no MAPA. Não repita o que já está no mapa.
+Para cada ideia diga, em uma frase, POR QUE a margem costuma ser alta (reuso, preço pelo valor, recorrência, baixo esforço marginal, escassez de oferta).
+Regra de ouro: NUNCA invente número. Preencha "margem" só se a página consultada trouxer o número, e então coloque o endereço dessa página em "fonte". Sem número com fonte, deixe "margem" vazio e explique só o porquê.
+"liga_a" é o id (entre colchetes no mapa) do bloco que a ideia mais alimenta; "texto" diz o que ela entrega a esse bloco, em até 8 palavras.
+Devolva SOMENTE JSON: {"ideias":[{"nome":"até 6 palavras","tipo":"produto|servico","porque":"uma frase","margem":"","fonte":"","liga_a":"id","texto":""}]}`;
+  const usr = `MAPA ATUAL:\n${MAPA.resumoTexto(mapa)}\n\nPREMISSAS E PLANO VIGENTE:\n${String(prem).substring(0, 5000)}${b.foco ? '\n\nFOCO PEDIDO PELO FUNDADOR: ' + String(b.foco).substring(0, 300) : ''}`;
+  const ideias = MAPA.ideiasLimpas(await claudeTools(sys, usr, 2600, WEB(4)), mapa);
+  if (!ideias.length) throw Object.assign(new Error('A IA não devolveu ideias aproveitáveis. Tente de novo.'), { status: 502 });
+  return { ideias };
+}
 async function mapaSalvar(b, usuario, req) { const mapa = MAPA.mapaLimpo(b.mapa); if (!mapa.nos.length) throw Object.assign(new Error('O mapa precisa de pelo menos um bloco.'), { status: 400 });
   await kv(MAPA.K_MAPA, { ...mapa, salvo_em: new Date().toISOString(), salvo_por: usuario || 'fundador' }); return mapaObter(req); }
 async function mapaRestaurar(req) { const sql = await getSql(); await sql`DELETE FROM kv_store WHERE key = ${MAPA.K_MAPA}`; return mapaObter(req); }
@@ -919,7 +936,7 @@ async function handler(req, res) {
       sim_propostas: () => (soFundador(req), EX.propostasListar({ kv })), sim_proposta_salvar: () => (soFundador(req), EX.propostaSalvar({ kv }, b, usuario)), sim_proposta_decidir: () => (soFundador(req), EX.propostaDecidir({ kv }, b, usuario)),
       sim_catalogo: () => (soFundador(req), EX.catalogoObter({ kv })), sim_catalogo_congelar: () => (soFundador(req), EX.catalogoCongelar({ kv }, b, usuario)), sim_catalogo_descongelar: () => (soFundador(req), EX.catalogoDescongelar({ kv }, b, usuario)), sim_esteira_salvar: () => (soFundador(req), EP.esteiraSalvar({ kv }, b, usuario)), sim_esteira_excluir: () => (soFundador(req), EP.esteiraExcluir({ kv }, b)), sim_esteira_previa: () => (soFundador(req), EP.esteiraPrevia({ kv }, b)), sim_calcular: () => (soFundador(req), EP.previa({ kv }, b)), sim_sementes: () => (soFundador(req), EP.carregarSementes({ kv }, usuario)),
       moat_tese_salvar: () => (soFundador(req), moatTeseSalvar({ kv }, b, usuario)),
-      mapa_obter: () => mapaObter(req), mapa_salvar: () => (soFundador(req), mapaSalvar(b, usuario, req)), mapa_restaurar: () => (soFundador(req), mapaRestaurar(req)), mapa_ia: () => mapaIA(b),   // v3.791
+      mapa_obter: () => mapaObter(req), mapa_salvar: () => (soFundador(req), mapaSalvar(b, usuario, req)), mapa_restaurar: () => (soFundador(req), mapaRestaurar(req)), mapa_ia: () => mapaIA(b), mapa_trazer: () => (soFundador(req), mapaTrazer(b)), mapa_ideias: () => (soFundador(req), mapaIdeias(b)),   // v3.791
       norte_plano: () => nortePlano(usuario), norte_obter: async () => ({ plano: await kv('norte:plano'), tem_proposito: !!(await kv('proposito')) }),
       sala_abrir: () => salaAbrir(b), sala_rodada: () => salaRodada(b), sala_sintese: () => salaSintese(b), sala_aprovar: () => salaAprovar(b, usuario), sala_acoes: () => salaAcoes(b),
       sala_obter: async () => ({ sessao: (await sql`SELECT * FROM est_sessoes WHERE id=${b.id}`)[0] || null }),

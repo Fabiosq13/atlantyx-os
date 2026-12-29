@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { faltantes, mesclarPadrao, ideiasLimpas } from '../lib/mapa-estrategico.js';
 import { MAPA_PADRAO, TIPOS, LARG, ALT, mapaLimpo, mapaOuPadrao, vizinhos, lacunas, resumoTexto, respostaIA, aplicarSugestao, MAX_NOS } from '../lib/mapa-estrategico.js';
 
 test('desenho inicial: ids únicos, tudo dentro da folha, ligações válidas e nenhuma caixa sobreposta', () => {
@@ -52,4 +53,35 @@ test('aplicar sugestão: liga dois blocos ou cria um bloco novo dentro da folha,
   const b = aplicarSugestao(m, { acao: 'criar', nome: 'Programa de indicação', tipo: 'canal', nota: 'x' }); assert.equal(b.nos.length, m.nos.length + 1); const novo = b.nos[b.nos.length - 1];
   assert.equal(novo.id, 'novo1'); assert.ok(novo.x >= 60 && novo.x <= LARG - 60 && novo.y >= 40 && novo.y <= ALT - 40); assert.equal(aplicarSugestao(b, { acao: 'criar', nome: 'Outro', tipo: 'ativo' }).nos.pop().id, 'novo2');
   assert.equal(aplicarSugestao(m, null).nos.length, m.nos.length);
+});
+
+test('produtos e serviços: o desenho inicial traz as linhas pedidas pelo fundador, sem nome de cliente', () => {
+  const m = mapaLimpo(MAPA_PADRAO); const prod = m.nos.filter(n => n.tipo === 'produto').map(n => n.nome), serv = m.nos.filter(n => n.tipo === 'servico').map(n => n.nome);
+  assert.ok(prod.includes('Produtos baseados em IA') && prod.includes('Produtos sem IA') && prod.includes('OS para clientes (white label)')); assert.ok(serv.includes('Projetos sob medida para grandes empresas'));
+  for (const n of m.nos.filter(x => x.tipo === 'produto' || x.tipo === 'servico')) { const v = lacunas(m).filter(x => x.id === n.id && x.tipo !== 'sem_tela'); assert.deepEqual(v, [], n.id + ' ficou solto'); }
+  assert.ok(!/jelta|cpfl|enel|caixa capitaliza|serviplas/i.test(JSON.stringify(MAPA_PADRAO)));
+});
+
+test('quem já salvou o mapa recebe os blocos novos sem perder o que mudou', () => {
+  const antigo = mapaLimpo({ nos: MAPA_PADRAO.nos.filter(n => !/^(s_|p_)/.test(n.id)).map(n => (n.id === 'os' ? { ...n, nome: 'Meu nome', x: 300, y: 300 } : n)), ligacoes: MAPA_PADRAO.ligacoes.concat({ de: 'aut', para: 'parc', texto: 'minha ligação' }) });
+  assert.deepEqual(faltantes(antigo).map(n => n.id).sort(), ['p_ia', 'p_os', 'p_sem', 's_aloc', 's_sob']);
+  const novo = mesclarPadrao(antigo); assert.equal(novo.nos.length, MAPA_PADRAO.nos.length); assert.equal(novo.nos.find(n => n.id === 'os').nome, 'Meu nome'); assert.equal(novo.nos.find(n => n.id === 'os').x, 300);
+  assert.ok(novo.ligacoes.some(l => l.de === 'aut' && l.para === 'parc')); assert.ok(novo.ligacoes.some(l => l.de === 'os' && l.para === 'p_os')); assert.equal(novo.ligacoes.length, MAPA_PADRAO.ligacoes.length + 1);
+  assert.deepEqual(faltantes(novo), []); assert.equal(mesclarPadrao(novo).ligacoes.length, novo.ligacoes.length);
+  const semFab = mapaLimpo({ nos: MAPA_PADRAO.nos.filter(n => n.id !== 'iac'), ligacoes: [] }); assert.ok(mesclarPadrao(semFab).ligacoes.every(l => l.de === 'iac' || l.para === 'iac'));
+});
+
+test('ideias de alta margem: só passa o que tem nome e ainda não está no mapa; margem sem fonte é descartada', () => {
+  const m = mapaLimpo(MAPA_PADRAO);
+  const l = ideiasLimpas('Achei isto:\n```json\n' + JSON.stringify({ ideias: [
+    { nome: 'Operação gerenciada de agentes', tipo: 'servico', porque: 'Contrato mensal com pouco esforço marginal.', margem: '40% a 60%', fonte: 'https://exemplo.com/estudo', liga_a: 'fab', texto: 'amplia o contrato mensal' },
+    { nome: 'Produtos sem IA', tipo: 'produto', porque: 'já existe' }, { nome: 'Auditoria de custo de IA', tipo: 'produto', porque: 'Diagnóstico de preço fechado.', margem: '70%', fonte: 'sem link', liga_a: 'nao_existe' },
+    { nome: '', tipo: 'produto' }, { nome: 'Outra <b>ideia</b>', tipo: 'xyz', fonte: 'javascript:alert(1)' }] }) + '\n```', m);
+  assert.deepEqual(l.map(x => x.nome), ['Operação gerenciada de agentes', 'Auditoria de custo de IA', 'Outra b ideia /b']);
+  assert.equal(l[0].margem, '40% a 60%'); assert.equal(l[0].liga_a, 'fab'); assert.equal(l[0].tipo, 'servico');
+  assert.equal(l[1].margem, ''); assert.equal(l[1].fonte, ''); assert.equal(l[1].liga_a, 'meta'); assert.equal(l[1].texto, 'receita de alta margem'); assert.equal(l[2].tipo, 'produto'); assert.equal(l[2].fonte, '');
+  assert.deepEqual(ideiasLimpas('nada de json', m), []); assert.deepEqual(ideiasLimpas('{"ideias":"x"}', m), []);
+  const novo = aplicarSugestao(m, { acao: 'ideia', ...l[0] }), n = novo.nos[novo.nos.length - 1];
+  assert.equal(n.id, 'ia1'); assert.equal(n.origem, 'ia'); assert.equal(n.fonte, 'https://exemplo.com/estudo'); assert.match(n.nota, /Margem citada: 40% a 60%/); assert.ok(novo.ligacoes.some(x => x.de === 'ia1' && x.para === 'fab'));
+  assert.equal(mapaLimpo(novo).nos.find(x => x.id === 'ia1').origem, 'ia'); assert.ok(!('origem' in mapaLimpo(novo).nos[0]));
 });

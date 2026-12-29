@@ -1,4 +1,4 @@
-// public/estrategia-mapa-ui.js — v3.791: Estratégia › 🕸 Mapa estratégico.
+// public/estrategia-mapa-ui.js — v3.791/v3.792: Estratégia › 🕸 Mapa estratégico (v3.792: produtos e serviços, catálogo, filtro por tipo e ideias de alta margem com pesquisa na web).
 // A estratégia em uma folha: blocos (motores, ofertas, mercados, canais, ativos, metas) e setas que dizem o que cada um entrega ao outro.
 // Um clique no ↗ do bloco abre a tela onde aquilo é preenchido. O fundador edita (arrasta, cria, liga, apaga) e salva.
 // Embaixo, o ATLAS responde sobre o desenho que está na tela e sugere ajustes, que só entram se o fundador aplicar e salvar.
@@ -14,7 +14,7 @@
     const d = await r.json().catch(() => ({ success: false, error: r.status === 504 ? 'A IA demorou demais. Tente de novo.' : 'Erro ' + r.status }));
     if (!d.success) throw new Error(d.error || 'falha'); return d;
   }
-  const S = { D: null, M: null, sel: '', edit: false, sujo: false, amplo: null, el: null, erro: '', salvando: false, chat: [], perguntando: false, arr: null, lac: false, novaLig: null };
+  const S = { D: null, M: null, sel: '', edit: false, sujo: false, amplo: null, el: null, erro: '', salvando: false, chat: [], perguntando: false, arr: null, lac: false, novaLig: null, ocultos: new Set(), ideias: null, buscandoIdeias: false, erroIdeias: '' };
   const mapa = () => S.M || (S.D && S.D.mapa) || { nos: [], ligacoes: [] };
   const no = id => mapa().nos.find(n => n.id === id);
   const TIPOS = () => (S.D && S.D.tipos) || {};
@@ -40,7 +40,7 @@
     return { ida, rotulo: dx >= 0 ? ida : volta, len }; }
 
   function svg() {
-    const m = mapa(), F = FOLHA(), T = TIPOS(), sel = S.sel; let defs = '', linhas = '', rotulos = '';
+    const m0 = mapa(), visivel = new Set(m0.nos.filter(n => !S.ocultos.has(n.tipo)).map(n => n.id)), m = { nos: m0.nos.filter(n => visivel.has(n.id)), ligacoes: m0.ligacoes.filter(l => visivel.has(l.de) && visivel.has(l.para)) }, F = FOLHA(), T = TIPOS(), sel = visivel.has(S.sel) ? S.sel : ''; let defs = '', linhas = '', rotulos = '';
     m.ligacoes.forEach((l, i) => { const g = seta(l); if (!g) return; const on = sel && (l.de === sel || l.para === sel), cl = sel ? (on ? ' on' : ' off') : '';
       defs += `<path id="mpR${i}" d="${g.rotulo}"/>`;
       linhas += `<path class="mp-l${cl}" d="${g.ida}" marker-end="url(#mpSeta${on ? 'On' : ''})"/>`;
@@ -48,7 +48,7 @@
     const viz = sel ? new Set([sel, ...m.ligacoes.filter(l => l.de === sel || l.para === sel).map(l => (l.de === sel ? l.para : l.de))]) : null;
     const caixas = m.nos.map(n => { const d = dim(n), cor = (T[n.tipo] || {}).cor || '#475569', ls = quebra(n.nome, d.c, n.tipo === 'nucleo' ? 3 : 2), cheio = n.tipo === 'nucleo', y0 = -(ls.length - 1) * 7.5 + 4.5;
       return `<g class="mp-n${n.id === sel ? ' sel' : ''}${viz && !viz.has(n.id) ? ' off' : ''}${S.edit ? ' ed' : ''}" data-mp-no="${n.id}" transform="translate(${n.x},${n.y})" tabindex="0" role="button" aria-label="${esc(n.nome)}">
-        <rect x="${-d.w / 2}" y="${-d.h / 2}" width="${d.w}" height="${d.h}" rx="10" style="stroke:${cor};${cheio ? 'fill:' + cor : ''}"/>
+        <rect x="${-d.w / 2}" y="${-d.h / 2}" width="${d.w}" height="${d.h}" rx="10" style="stroke:${cor};${cheio ? 'fill:' + cor : ''}"${n.origem === 'ia' ? ' stroke-dasharray="7 4"' : ''}/>
         ${ls.map((t, i) => `<text class="mp-nm${cheio ? ' ch' : ''}" y="${y0 + i * 15}" text-anchor="middle">${esc(t)}</text>`).join('')}
         ${n.tela && !S.edit ? `<g class="mp-ir" data-mp-ir="${n.tela}" role="link" aria-label="Abrir a tela ${esc(rotuloTela(n.tela))}"><title>Abrir: ${esc(rotuloTela(n.tela))}</title><circle cx="${d.w / 2 - 4}" cy="${-d.h / 2 + 4}" r="11" style="fill:${cor}"/><text x="${d.w / 2 - 4}" y="${-d.h / 2 + 8.5}" text-anchor="middle">↗</text></g>` : ''}</g>`; }).join('');
     return `<svg id="mpSvg" viewBox="0 0 ${F.larg} ${F.alt}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Mapa estratégico da Atlantyx">
@@ -61,7 +61,7 @@
     const n = no(S.sel), m = mapa(), T = TIPOS();
     if (!n) return `<div class="mp-pn"><div class="mp-vz">${S.edit ? 'Arraste os blocos para arrumar. Toque em um bloco para mudar nome, tipo, tela e ligações.' : 'Toque em um bloco para ver o que ele entrega e o que recebe. O ↗ no canto abre a tela onde aquilo é preenchido.'}</div></div>`;
     const nome = Object.fromEntries(m.nos.map(x => [x.id, x.nome])), ent = m.ligacoes.filter(l => l.de === n.id), rec = m.ligacoes.filter(l => l.para === n.id), cor = (T[n.tipo] || {}).cor || '#475569';
-    if (!S.edit) return `<div class="mp-pn"><div class="mp-pt"><span class="mp-tp" style="border-color:${cor};color:${cor}">${esc((T[n.tipo] || {}).nome || '')}</span><b>${esc(n.nome)}</b></div>${n.nota ? `<p class="mp-nt">${esc(n.nota)}</p>` : ''}
+    if (!S.edit) return `<div class="mp-pn"><div class="mp-pt"><span class="mp-tp" style="border-color:${cor};color:${cor}">${esc((T[n.tipo] || {}).nome || '')}</span><b>${esc(n.nome)}</b>${n.origem === 'ia' ? '<span class="mp-tp" style="border-style:dashed">sugerido pela IA</span>' : ''}</div>${n.nota ? `<p class="mp-nt">${esc(n.nota)}</p>` : ''}${n.fonte ? `<p class="mp-nt"><a href="${esc(n.fonte)}" target="_blank" rel="noopener noreferrer">Ver a fonte</a></p>` : ''}
       ${n.tela ? `<button class="btn btn-p mp-abrir" data-mp-ir="${n.tela}">↗ Abrir: ${esc(rotuloTela(n.tela))}</button>` : '<div class="mp-vz">Este bloco ainda não tem tela ligada.</div>'}
       <div class="mp-2"><div><h4>Entrega para (${ent.length})</h4>${ent.map(l => `<button class="mp-lk" data-mp-sel="${l.para}"><b>${esc(nome[l.para])}</b><span>${esc(l.texto)}</span></button>`).join('') || '<div class="mp-vz">Nada. O que este bloco devolve para o resto?</div>'}</div>
         <div><h4>Recebe de (${rec.length})</h4>${rec.map(l => `<button class="mp-lk" data-mp-sel="${l.de}"><b>${esc(nome[l.de])}</b><span>${esc(l.texto)}</span></button>`).join('') || '<div class="mp-vz">Nada. De onde este bloco vem?</div>'}</div></div></div>`;
@@ -85,6 +85,11 @@
     return `<section class="mp-ia" aria-label="ATLAS, apoio ao mapa"><div class="mp-iah"><b>🧠 ATLAS · apoio ao mapa</b><span>Responde sobre o desenho que está na tela. Sugestões só entram se você aplicar e salvar.</span></div>
       <div class="mp-chat" id="mpChat" aria-live="polite">${S.chat.map((c, i) => c.papel === 'eu' ? `<div class="mp-eu">${esc(c.texto)}</div>` : `<div class="mp-at">${esc(c.texto).replace(/\n/g, '<br>')}${(c.sugestoes || []).length ? `<div class="mp-sg">${c.sugestoes.map((s, k) => { const tx = s.acao === 'ligar' ? `Ligar “${(no(s.de) || {}).nome || s.de}” a “${(no(s.para) || {}).nome || s.para}”: ${s.texto}` : `Criar o bloco “${s.nome}”${s.nota ? ': ' + s.nota : ''}`;
           return `<div class="mp-s1"><span>${esc(tx)}</span>${s.aplicada ? '<i>aplicada, falta salvar</i>' : pode ? `<button class="btn" data-mp-sug="${i}:${k}">Aplicar no mapa</button>` : ''}</div>`; }).join('')}</div>` : ''}</div>`).join('')}${S.perguntando ? '<div class="mp-at mp-esp">Pensando…</div>' : ''}</div>
+      ${pode ? `<div class="mp-id"><button class="btn" data-mp-a="ideias"${S.buscandoIdeias ? ' disabled' : ''}>${S.buscandoIdeias ? 'Pesquisando no mercado… (até 1 minuto)' : '💡 Sugerir produtos e projetos de alta margem'}</button><span>Pesquisa na web o que o mercado pratica com margem alta e cabe na Atlantyx. Nada entra no mapa sem você adicionar.</span></div>` : ''}
+      ${S.erroIdeias ? `<div role="alert" style="color:var(--red);font-size:12.5px;margin:0 0 10px">${esc(S.erroIdeias)}</div>` : ''}
+      ${S.ideias ? `<div class="mp-ids">${S.ideias.map((x, i) => `<div class="mp-i1"><div><b>${esc(x.nome)}</b> <span class="mp-tp" style="border-color:${(TIPOS()[x.tipo] || {}).cor};color:${(TIPOS()[x.tipo] || {}).cor}">${esc((TIPOS()[x.tipo] || {}).nome || x.tipo)}</span></div><p>${esc(x.porque || 'Sem explicação.')}</p>
+          <small>${x.margem ? 'Margem citada na fonte: <b>' + esc(x.margem) + '</b> · ' : 'Sem número de margem com fonte · '}${x.fonte ? `<a href="${esc(x.fonte)}" target="_blank" rel="noopener noreferrer">ver a fonte</a> · ` : ''}alimenta “${esc((no(x.liga_a) || {}).nome || '—')}”</small>
+          ${x.adicionada ? `<i>${S.edit ? 'adicionada, falta salvar' : 'adicionada ao mapa'}</i>` : `<button class="btn" data-mp-ideia="${i}">Adicionar ao mapa</button>`}</div>`).join('')}<div class="mp-vz">São hipóteses para validar com cliente e preço real antes de virar oferta.</div></div>` : ''}
       ${S.chat.length ? '' : `<div class="mp-chips">${PERG.map(p => `<button data-mp-perg="${esc(p)}">${esc(p)}</button>`).join('')}</div>`}
       <form class="mp-form" data-mp-form="1"><label class="mp-sr" for="mpPerg">Pergunta para o ATLAS</label><textarea id="mpPerg" rows="2" maxlength="600" placeholder="Pergunte sobre a estratégia desenhada acima"></textarea><button type="submit" class="btn btn-p"${S.perguntando ? ' disabled' : ''}>Perguntar</button></form></section>`;
   }
@@ -94,12 +99,13 @@
     if (S.erro && !S.D) { el.innerHTML = `<div style="color:var(--red);padding:20px;">Não consegui carregar o mapa: ${esc(S.erro)} <button class="btn" data-mp-a="recarregar">Tentar de novo</button></div>`; return; }
     if (!S.D) { el.innerHTML = '<div style="padding:30px;text-align:center;color:var(--t3);font-size:12px;">Carregando o mapa…</div>'; return; }
     if (S.amplo === null) S.amplo = window.matchMedia('(max-width:900px)').matches;
-    const D = S.D, T = TIPOS(), per = (document.getElementById('mpPerg') || {}).value || '', lac = (D.lacunas || []), m = mapa();
+    const D = S.D, T = TIPOS(), per = (document.getElementById('mpPerg') || {}).value || '', lac = (D.lacunas || []), m = mapa(), nrm = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), cat = (D.catalogo || []).filter(c => !m.nos.some(n => nrm(n.nome) === nrm(c.nome)));
     el.innerHTML = `<div class="mp">
       <div class="mp-top"><div><h3>Mapa estratégico</h3><p>Como cada parte da Atlantyx alimenta a outra, em uma folha. ${m.nos.length} blocos e ${m.ligacoes.length} ligações${D.inicial && !S.edit ? ' · desenho inicial, ainda não revisado por você' : D.mapa.salvo_em ? ' · salvo em ' + new Date(D.mapa.salvo_em).toLocaleDateString('pt-BR') : ''}.</p></div>
-        <div class="mp-acoes">${S.edit ? `<button class="btn" data-mp-a="novo">+ Bloco</button><button class="btn" data-mp-a="ligar">+ Ligação</button><button class="btn btn-p" data-mp-a="salvar"${S.salvando ? ' disabled' : ''}>${S.salvando ? 'Salvando…' : 'Salvar mapa'}</button><button class="btn" data-mp-a="cancelar">Cancelar</button>`
+        <div class="mp-acoes">${S.edit ? `<button class="btn" data-mp-a="novo">+ Bloco</button><button class="btn" data-mp-a="ligar">+ Ligação</button>${cat.length ? `<select class="mp-cat" data-mp-cat="1" aria-label="Adicionar produto do catálogo"><option value="">+ Do catálogo de produtos…</option>${cat.map((c, i) => `<option value="${i}">${esc(c.nome)}</option>`).join('')}</select>` : ''}<button class="btn btn-p" data-mp-a="salvar"${S.salvando ? ' disabled' : ''}>${S.salvando ? 'Salvando…' : 'Salvar mapa'}</button><button class="btn" data-mp-a="cancelar">Cancelar</button>`
           : `<button class="btn" data-mp-a="zoom">${S.amplo ? 'Ajustar à tela' : 'Ampliar'}</button>${D.pode_editar ? '<button class="btn btn-p" data-mp-a="editar">✏️ Editar mapa</button>' : ''}`}</div></div>
-      <div class="mp-leg">${Object.entries(T).map(([k, v]) => `<span><i style="border-color:${v.cor};${k === 'nucleo' ? 'background:' + v.cor : ''}"></i>${esc(v.nome)}</span>`).join('')}</div>
+      ${(D.faltam || []).length && D.pode_editar && !(S.edit && S.trouxe) ? `<div class="mp-av"><span>O desenho ganhou ${D.faltam.length} bloco(s) que não estão no seu mapa salvo: ${esc(D.faltam.join(', '))}.</span><button class="btn" data-mp-a="trazer">Trazer para o meu mapa</button></div>` : ''}
+      <div class="mp-leg" role="group" aria-label="Mostrar ou esconder por tipo">${Object.entries(T).filter(([k]) => m.nos.some(n => n.tipo === k)).map(([k, v]) => `<button data-mp-tipo="${k}" aria-pressed="${!S.ocultos.has(k)}" class="${S.ocultos.has(k) ? 'off' : ''}" title="${S.ocultos.has(k) ? 'Mostrar' : 'Esconder'} ${esc(v.nome)}"><i style="border-color:${v.cor};${k === 'nucleo' ? 'background:' + v.cor : ''}"></i>${esc(v.nome)} <b>${m.nos.filter(n => n.tipo === k).length}</b></button>`).join('')}</div>
       <div class="mp-rol${S.amplo ? ' amplo' : ''}" id="mpRol">${svg()}</div>${S.amplo ? '<div class="mp-dica">Arraste para os lados para ver a folha inteira.</div>' : ''}
       ${formLigacao()}${painel()}
       ${lac.length && !S.edit ? `<div class="mp-lac"><button class="mp-lacb" data-mp-a="lac" aria-expanded="${S.lac}">${S.lac ? '▾' : '▸'} Pontos soltos do desenho (${lac.length})</button>${S.lac ? `<ul>${lac.map(x => `<li>${x.id ? `<button class="mp-lkt" data-mp-sel="${x.id}">${esc(x.texto)}</button>` : esc(x.texto)}</li>`).join('')}</ul>` : ''}</div>` : ''}
@@ -113,25 +119,34 @@
   function entrarEdicao() { if (!S.edit) { S.M = copia(); S.edit = true; S.sujo = false; } }
   function novoId() { let k = 1; while (mapa().nos.some(n => n.id === 'b' + k)) k++; return 'b' + k; }
   function ponto(ev) { const s = $('mpSvg'), pt = s.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; const r = pt.matrixTransform(s.getScreenCTM().inverse()); return { x: r.x, y: r.y }; }
-  async function salvar() { S.salvando = true; desenhar(); try { const r = await api('mapa_salvar', { mapa: S.M }); S.D = r; S.M = null; S.edit = false; S.sujo = false; S.novaLig = null; nota('Mapa salvo'); } catch (e) { nota('Não salvou: ' + e.message, 'error'); } S.salvando = false; desenhar(); }
+  async function salvar() { S.salvando = true; desenhar(); try { const r = await api('mapa_salvar', { mapa: S.M }); S.D = r; S.M = null; S.edit = false; S.sujo = false; S.novaLig = null; S.trouxe = false; nota('Mapa salvo'); } catch (e) { nota('Não salvou: ' + e.message, 'error'); } S.salvando = false; desenhar(); }
   async function perguntar(texto) { const q = String(texto || '').trim(); if (q.length < 3 || S.perguntando) return; const hist = S.chat.map(c => ({ papel: c.papel === 'eu' ? 'eu' : 'ia', texto: c.texto }));
     S.chat.push({ papel: 'eu', texto: q }); S.perguntando = true; const p = $('mpPerg'); if (p) p.value = ''; desenhar();
     try { const r = await api('mapa_ia', { pergunta: q, mapa: mapa(), historico: hist }); S.chat.push({ papel: 'ia', texto: r.resposta, sugestoes: r.sugestoes || [] }); } catch (e) { S.chat.push({ papel: 'ia', texto: 'Não consegui responder agora: ' + e.message }); }
     S.perguntando = false; desenhar(); }
   function aplicar(i, k) { const s = S.chat[i] && S.chat[i].sugestoes && S.chat[i].sugestoes[k]; if (!s || s.aplicada) return; entrarEdicao(); const m = S.M;
     if (s.acao === 'ligar') { if (!no(s.de) || !no(s.para) || m.ligacoes.some(l => l.de === s.de && l.para === s.para)) return nota('Essa ligação já existe ou um dos blocos saiu do mapa', 'error'); m.ligacoes.push({ de: s.de, para: s.para, texto: s.texto }); S.sel = s.de; }
-    else { const id = novoId(), usados = m.nos.filter(n => n.y > FOLHA().alt - 130).length; m.nos.push({ id, nome: s.nome, tipo: s.tipo, nota: s.nota || '', tela: '', x: 130 + ((usados * 190) % (FOLHA().larg - 260)), y: FOLHA().alt - 105 }); S.sel = id; }
+    else { const id = novoId(); m.nos.push({ id, nome: s.nome, tipo: s.tipo, nota: s.nota || '', tela: '', ...livre() }); S.sel = id; }
     s.aplicada = true; S.sujo = true; desenhar(); nota('Aplicado. Confira no mapa e toque em Salvar.'); }
 
+  const livre = () => { const u = mapa().nos.filter(n => n.y > 110 && n.y < 170).length; return { x: 130 + ((u * 235) % (FOLHA().larg - 260)), y: 138 }; };
+  function addIdeia(i) { const x = S.ideias && S.ideias[i]; if (!x || x.adicionada) return; entrarEdicao(); if (S.M.nos.length >= 40) return nota('O mapa já tem 40 blocos', 'error'); let k = 1; while (S.M.nos.some(n => n.id === 'ia' + k)) k++; const id = 'ia' + k;
+    S.M.nos.push({ id, nome: x.nome, tipo: x.tipo, nota: (x.porque || '') + (x.margem ? ' Margem citada: ' + x.margem + '.' : ''), origem: 'ia', fonte: x.fonte || '', tela: 's1estudio', ...livre() }); if (no(x.liga_a)) S.M.ligacoes.push({ de: id, para: x.liga_a, texto: x.texto || 'receita de alta margem' });
+    x.adicionada = true; S.sel = id; S.sujo = true; S.ocultos.delete(x.tipo); desenhar(); nota('Adicionado com borda tracejada. Arraste para o lugar e toque em Salvar.'); }
+  function addCatalogo(c) { if (!c) return; if (S.M.nos.length >= 40) return nota('O mapa já tem 40 blocos', 'error'); const id = novoId(); S.M.nos.push({ id, nome: c.nome, tipo: c.tipo, nota: 'Produto do catálogo do Estúdio.', tela: 's1estudio', ...livre() }); S.sel = id; S.sujo = true; S.ocultos.delete(c.tipo); desenhar(); }
+  async function ideias() { if (S.buscandoIdeias) return; S.buscandoIdeias = true; S.erroIdeias = ''; desenhar(); try { S.ideias = (await api('mapa_ideias', { mapa: mapa() })).ideias; } catch (e) { S.erroIdeias = 'Não consegui pesquisar agora: ' + e.message; } S.buscandoIdeias = false; desenhar(); }
+  async function trazer() { entrarEdicao(); try { S.M = (await api('mapa_trazer', { mapa: S.M })).mapa; S.trouxe = true; S.sujo = true; nota('Blocos trazidos. Confira e toque em Salvar.'); } catch (e) { nota(e.message, 'error'); } desenhar(); }
   function acao(a) {
+    if (a === 'ideias') return ideias();
+    if (a === 'trazer') return trazer();
     if (a === 'recarregar') { S.erro = ''; return carregar(); }
     if (a === 'zoom') { S.amplo = !S.amplo; return desenhar(); }
     if (a === 'lac') { S.lac = !S.lac; return desenhar(); }
     if (a === 'editar') { entrarEdicao(); return desenhar(); }
-    if (a === 'cancelar') { if (S.sujo && !confirm('Descartar as mudanças que não foram salvas?')) return; S.M = null; S.edit = false; S.sujo = false; S.novaLig = null; S.chat.forEach(c => (c.sugestoes || []).forEach(s => { s.aplicada = false; })); return desenhar(); }
+    if (a === 'cancelar') { if (S.sujo && !confirm('Descartar as mudanças que não foram salvas?')) return; S.M = null; S.edit = false; S.sujo = false; S.novaLig = null; S.trouxe = false; S.chat.forEach(c => (c.sugestoes || []).forEach(s => { s.aplicada = false; })); (S.ideias || []).forEach(x => { x.adicionada = false; }); return desenhar(); }
     if (a === 'salvar') return salvar();
     if (a === 'restaurar') { if (!confirm('Voltar ao desenho inicial apaga o mapa salvo. Continuar?')) return; return api('mapa_restaurar').then(r => { S.D = r; S.M = null; S.edit = false; S.sujo = false; S.sel = ''; nota('Desenho inicial de volta'); desenhar(); }).catch(e => nota(e.message, 'error')); }
-    if (a === 'novo') { const id = novoId(); S.M.nos.push({ id, nome: 'Novo bloco', tipo: 'ativo', nota: '', tela: '', x: FOLHA().larg / 2, y: 130 }); S.sel = id; S.sujo = true; return desenhar(); }
+    if (a === 'novo') { const id = novoId(); S.M.nos.push({ id, nome: 'Novo bloco', tipo: 'ativo', nota: '', tela: '', ...livre() }); S.sel = id; S.sujo = true; return desenhar(); }
     if (a === 'ligar') { const ns = mapa().nos; if (ns.length < 2) return; S.novaLig = { de: S.sel || ns[0].id, para: (ns.find(n => n.id !== (S.sel || ns[0].id)) || ns[1]).id, texto: '' }; return desenhar(); }
     if (a === 'ligarnao') { S.novaLig = null; return desenhar(); }
     if (a === 'ligarok') { const de = $('mpLde').value, para = $('mpLpara').value, texto = $('mpLtx').value.trim(); if (de === para) return nota('Escolha dois blocos diferentes', 'error'); if (!texto) return nota('Escreva o que é entregue', 'error');
@@ -139,9 +154,11 @@
     if (a === 'apagar') { const n = no(S.sel); if (!n || !confirm('Apagar o bloco “' + n.nome + '” e as ligações dele?')) return; S.M.nos = S.M.nos.filter(x => x.id !== n.id); S.M.ligacoes = S.M.ligacoes.filter(l => l.de !== n.id && l.para !== n.id); S.sel = ''; S.sujo = true; return desenhar(); }
   }
 
-  document.addEventListener('click', e => { if (!S.el || !S.el.contains(e.target)) return; const t = e.target.closest('[data-mp-ir],[data-mp-a],[data-mp-sel],[data-mp-sug],[data-mp-perg],[data-mp-ldel],[data-mp-no],[data-mp-fundo]'); if (!t) return;
+  document.addEventListener('click', e => { if (!S.el || !S.el.contains(e.target)) return; const t = e.target.closest('[data-mp-ir],[data-mp-a],[data-mp-tipo],[data-mp-ideia],[data-mp-sel],[data-mp-sug],[data-mp-perg],[data-mp-ldel],[data-mp-no],[data-mp-fundo]'); if (!t) return;
     if (t.dataset.mpIr) { e.stopPropagation(); return irTela(t.dataset.mpIr); }
     if (t.dataset.mpA) return acao(t.dataset.mpA);
+    if (t.dataset.mpTipo) { const k = t.dataset.mpTipo; S.ocultos.has(k) ? S.ocultos.delete(k) : S.ocultos.add(k); return desenhar(); }
+    if (t.dataset.mpIdeia) return addIdeia(+t.dataset.mpIdeia);
     if (t.dataset.mpSug) { const [i, k] = t.dataset.mpSug.split(':').map(Number); return aplicar(i, k); }
     if (t.dataset.mpPerg) return perguntar(t.dataset.mpPerg);
     if (t.dataset.mpLdel) { const [de, para] = t.dataset.mpLdel.split('>'); S.M.ligacoes = S.M.ligacoes.filter(l => !(l.de === de && l.para === para)); S.sujo = true; return desenhar(); }
@@ -152,6 +169,7 @@
     if (e.target.id === 'mpPerg' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); perguntar(e.target.value); } });
   document.addEventListener('submit', e => { if (e.target && e.target.matches && e.target.matches('[data-mp-form]')) { e.preventDefault(); perguntar(($('mpPerg') || {}).value); } });
   document.addEventListener('change', e => { const t = e.target; if (!S.edit || !S.el || !S.el.contains(t)) return;
+    if (t.dataset.mpCat) { const D = S.D, nrm = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), cat = (D.catalogo || []).filter(c => !mapa().nos.some(n => nrm(n.nome) === nrm(c.nome))); return addCatalogo(cat[+t.value]); }
     if (t.dataset.mpC) { const n = no(S.sel); if (!n) return; n[t.dataset.mpC] = t.value.slice(0, t.dataset.mpC === 'nota' ? 240 : 60); if (t.dataset.mpC === 'nome' && !n.nome.trim()) n.nome = 'Sem nome'; S.sujo = true; desenhar(); }
     if (t.dataset.mpLt) { const [de, para] = t.dataset.mpLt.split('>'); const l = S.M.ligacoes.find(x => x.de === de && x.para === para); if (l && t.value.trim()) { l.texto = t.value.trim().slice(0, 70); S.sujo = true; desenhar(); } } });
   // arrastar blocos (só em edição)
@@ -163,7 +181,7 @@
 
   function css() { if ($('mpCss')) return; const st = document.createElement('style'); st.id = 'mpCss';
     st.textContent = `.mp{font-size:13px}.mp-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;margin-bottom:8px}.mp-top h3{font:800 17px var(--H);margin:0}.mp-top p{font-size:12.5px;color:var(--t2);margin:3px 0 0;max-width:70ch}
-.mp-acoes,.mp-bts{display:flex;gap:8px;flex-wrap:wrap}.mp-leg{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--t2);margin:0 0 8px}.mp-leg span{display:inline-flex;align-items:center;gap:6px}.mp-leg i{width:14px;height:10px;border:2px solid;border-radius:3px;display:inline-block}
+.mp-acoes,.mp-bts{display:flex;gap:8px;flex-wrap:wrap}.mp-leg{display:flex;gap:4px;flex-wrap:wrap;font-size:11.5px;color:var(--t2);margin:0 0 8px}.mp-leg button{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:11.5px;color:var(--t2);background:none;border:1px solid transparent;border-radius:20px;padding:4px 9px;cursor:pointer;min-height:30px}.mp-leg button:hover{border-color:var(--bd)}.mp-leg button.off{opacity:.45;text-decoration:line-through}.mp-leg b{font-weight:700;color:var(--t3)}.mp-leg i{width:14px;height:10px;border:2px solid;border-radius:3px;display:inline-block}
 .mp-rol{border:1px solid var(--bd);border-radius:12px;background:var(--bg2);overflow:auto;-webkit-overflow-scrolling:touch}.mp-rol svg{display:block;width:100%;height:auto;touch-action:pan-x pan-y}.mp-rol.amplo svg{width:1200px;max-width:none}.mp-dica{font-size:11px;color:var(--t3);margin-top:4px}
 .mp-fundo{fill:transparent}.mp-l{fill:none;stroke:var(--t3);stroke-width:1.3;opacity:.75}.mp-l.on{stroke:var(--ac,#0E7490);stroke-width:2.4;opacity:1}.mp-l.off{opacity:.12}.mp-ms{fill:var(--t3)}.mp-ms.on{fill:var(--ac,#0E7490)}
 .mp-t{font:500 11px var(--B,inherit);fill:var(--t1);opacity:.78;paint-order:stroke;stroke:var(--bg2);stroke-width:3.5px;stroke-linejoin:round;pointer-events:none}.mp-t.on{opacity:1;font-weight:700;font-size:12px}.mp-t.off{opacity:.1}
@@ -179,6 +197,9 @@
 .mp-ia{border:1px solid var(--bd);border-radius:12px;background:var(--bg2);padding:14px 16px;margin-top:14px}.mp-iah{display:flex;gap:4px 12px;flex-wrap:wrap;align-items:baseline;margin-bottom:10px}.mp-iah b{font:800 14px var(--H)}.mp-iah span{font-size:12px;color:var(--t2)}
 .mp-chat{display:flex;flex-direction:column;gap:8px;max-height:420px;overflow-y:auto}.mp-eu{align-self:flex-end;max-width:85%;background:var(--ac,#0E7490);color:#fff;border-radius:12px 12px 2px 12px;padding:8px 12px;font-size:13px}.mp-at{align-self:flex-start;max-width:92%;background:var(--bg);border:1px solid var(--bd);border-radius:12px 12px 12px 2px;padding:10px 13px;font-size:13.5px;line-height:1.55}.mp-esp{color:var(--t3)}
 .mp-sg{margin-top:10px;display:flex;flex-direction:column;gap:6px}.mp-s1{display:flex;gap:10px;justify-content:space-between;align-items:center;border:1px dashed var(--bd2,var(--bd));border-radius:8px;padding:7px 10px;font-size:12.5px}.mp-s1 i{font-style:normal;font-size:11.5px;color:var(--green);white-space:nowrap}
+.mp-av{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;border:1px solid var(--gold,#b45309);border-radius:10px;padding:9px 12px;margin:0 0 10px;font-size:12.5px}.mp-cat{font:inherit;font-size:12.5px;padding:0 10px;border-radius:8px;border:1px solid var(--bd);background:var(--bg2);color:var(--t1);min-height:36px;max-width:240px}
+.mp-id{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px}.mp-id span{font-size:12px;color:var(--t2);flex:1 1 240px}.mp-ids{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px;margin:0 0 12px}.mp-ids .mp-vz{grid-column:1/-1}
+.mp-i1{border:1px dashed var(--bd2,var(--bd));border-radius:10px;padding:11px 13px;background:var(--bg);display:flex;flex-direction:column;gap:6px}.mp-i1 b{font-size:13.5px}.mp-i1 p{font-size:12.5px;color:var(--t2);margin:0;flex:1}.mp-i1 small{font-size:11.5px;color:var(--t3)}.mp-i1 a,.mp-nt a{color:var(--ac,#0E7490)}.mp-i1 i{font-style:normal;font-size:11.5px;color:var(--green)}.mp-i1 .btn{align-self:flex-start}
 .mp-chips{display:flex;gap:8px;flex-wrap:wrap;margin:2px 0 10px}.mp-chips button{font:inherit;font-size:12.5px;padding:7px 12px;border-radius:20px;border:1px solid var(--bd);background:var(--bg);color:var(--t1);cursor:pointer;min-height:36px}.mp-chips button:hover{border-color:var(--ac,#0E7490)}
 .mp-form{display:flex;gap:8px;align-items:flex-end;margin-top:10px}.mp-form textarea{resize:vertical;flex:1}.mp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .mp :is(button,input,select,textarea):focus-visible{outline:2px solid var(--ac,#0E7490);outline-offset:2px}
