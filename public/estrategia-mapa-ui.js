@@ -1,4 +1,4 @@
-// public/estrategia-mapa-ui.js — v3.791/v3.792: Estratégia › 🕸 Mapa estratégico (v3.792: produtos e serviços, catálogo, filtro por tipo e ideias de alta margem com pesquisa na web).
+// public/estrategia-mapa-ui.js — v3.791/v3.792: Estratégia › 🕸 Mapa estratégico (v3.792: produtos e serviços, catálogo, filtro por tipo e ideias de alta margem com pesquisa na web; v3.793: ticket médio, margem e lucro, real e meta, da empresa e por bloco).
 // A estratégia em uma folha: blocos (motores, ofertas, mercados, canais, ativos, metas) e setas que dizem o que cada um entrega ao outro.
 // Um clique no ↗ do bloco abre a tela onde aquilo é preenchido. O fundador edita (arrasta, cria, liga, apaga) e salva.
 // Embaixo, o ATLAS responde sobre o desenho que está na tela e sugere ajustes, que só entram se o fundador aplicar e salvar.
@@ -14,12 +14,35 @@
     const d = await r.json().catch(() => ({ success: false, error: r.status === 504 ? 'A IA demorou demais. Tente de novo.' : 'Erro ' + r.status }));
     if (!d.success) throw new Error(d.error || 'falha'); return d;
   }
-  const S = { D: null, M: null, sel: '', edit: false, sujo: false, amplo: null, el: null, erro: '', salvando: false, chat: [], perguntando: false, arr: null, lac: false, novaLig: null, ocultos: new Set(), ideias: null, buscandoIdeias: false, erroIdeias: '' };
+  const S = { D: null, M: null, sel: '', edit: false, sujo: false, amplo: null, el: null, erro: '', salvando: false, chat: [], perguntando: false, arr: null, lac: false, novaLig: null, ocultos: new Set(), ideias: null, buscandoIdeias: false, erroIdeias: '', emp: null, empErro: '', empCarregando: false };
   const mapa = () => S.M || (S.D && S.D.mapa) || { nos: [], ligacoes: [] };
   const no = id => mapa().nos.find(n => n.id === id);
   const TIPOS = () => (S.D && S.D.tipos) || {};
   const FOLHA = () => (S.D && S.D.folha) || { larg: 1200, alt: 780 };
   const dim = n => (n.tipo === 'nucleo' ? { w: 236, h: 72, c: 28 } : { w: 178, h: 56, c: 24 });
+
+  // v3.793: ticket médio, margem e lucro — real e meta
+  const CAMPOS = () => (S.D && S.D.num_campos) || [['ticket', 'Ticket médio', 'R$'], ['margem', 'Margem', '%'], ['lucro', 'Lucro', 'R$']];
+  const COR_F = { verde: 'var(--green,#16a34a)', amarelo: 'var(--gold,#d97706)', vermelho: 'var(--red,#dc2626)' }, SIMB_F = { verde: '●', amarelo: '▲', vermelho: '■' }, NOME_F = { verde: 'na meta', amarelo: 'perto da meta', vermelho: 'abaixo da meta' };
+  const fmt = (v, un) => { if (v == null || v === '') return '—'; const n = Number(v); if (un === '%') return n.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%'; const a = Math.abs(n);
+    return 'R$ ' + (a >= 1e6 ? (n / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' mi' : a >= 1e4 ? Math.round(n / 1e3).toLocaleString('pt-BR') + ' mil' : n.toLocaleString('pt-BR', { maximumFractionDigits: 0 })); };
+  const farol = (r, m) => { if (r == null || m == null) return null; if (m <= 0) return r >= m ? 'verde' : 'vermelho'; const x = r / m; return x >= 1 ? 'verde' : x >= 0.8 ? 'amarelo' : 'vermelho'; };
+  const farolNo = n => { const m = n.num || {}; let p = null; const peso = { vermelho: 3, amarelo: 2, verde: 1 }; for (const [k] of CAMPOS()) { const f = farol(m[k + '_real'], m[k + '_meta']); if (f && (!p || peso[f] > peso[p])) p = f; } return p; };
+  const selo = f => (f ? `<span style="color:${COR_F[f]};font-weight:700;white-space:nowrap">${SIMB_F[f]} ${NOME_F[f]}</span>` : '<span style="color:var(--t3)">sem comparação</span>');
+  const temNum = n => n.num && Object.keys(n.num).length > 0;
+  function tabelaNum(m) { return `<table class="mp-tb"><thead><tr><th>Indicador</th><th>Real</th><th>Meta</th><th>Situação</th></tr></thead><tbody>${CAMPOS().map(([k, r, un]) => `<tr><td>${esc(r)}</td><td class="n">${fmt(m[k + '_real'], un)}</td><td class="n">${fmt(m[k + '_meta'], un)}</td><td>${selo(farol(m[k + '_real'], m[k + '_meta']))}</td></tr>`).join('')}</tbody></table>`; }
+  function faixaEmpresa() { const E = S.emp;
+    if (S.empErro) return `<div class="mp-emp"><div class="mp-vz">Não consegui ler os números da empresa no Placar: ${esc(S.empErro)} <button class="mp-lkt" data-mp-a="empresa" style="text-decoration:underline">Tentar de novo</button></div></div>`;
+    if (!E) return `<div class="mp-emp"><div class="mp-vz" role="status">Lendo ticket médio, margem e lucro da empresa no Placar…</div></div>`;
+    const e = E.empresa, card = (tit, x, un, obs) => `<div class="mp-k" style="border-left-color:${x.farol ? COR_F[x.farol] : 'var(--bd)'}"><small>${esc(tit)}</small><b>${fmt(x.real, un)}</b><span>meta ${fmt(x.meta, un)} · ${selo(x.farol)}</span>${obs ? `<i>${esc(obs)}</i>` : ''}</div>`;
+    return `<div class="mp-emp"><div class="mp-eh"><b>Atlantyx em ${E.ano}: real × meta</b><button class="mp-lkt" data-mp-ir="s1placar" style="text-decoration:underline">Abrir o Placar de Metas</button></div>
+      <div class="mp-ks">${card('Ticket médio', e.ticket, 'R$', e.ticket.real == null ? 'sem negócio ganho no ano no CRM' : e.ticket.meta == null ? 'meta não cadastrada' : '')}${card('Margem líquida', e.margem, '%', e.margem.meta == null ? 'meta não cadastrada' : '')}${card('Lucro líquido', e.lucro, 'R$', 'calculado: receita do ano × margem líquida')}</div></div>`; }
+  function quadro() { const m = mapa(), L = m.nos.filter(temNum), C = CAMPOS(), vendaveis = m.nos.filter(n => ['produto', 'servico', 'oferta', 'motor'].includes(n.tipo) && !temNum(n));
+    const soma = c => { const v = L.map(n => n.num[c]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; }, lr = soma('lucro_real'), lm = soma('lucro_meta');
+    return `<div class="mp-pn"><h4 style="margin-top:0">Ticket médio, margem e lucro por bloco: real × meta</h4>${L.length ? `<div class="mp-rolx"><table class="mp-tb"><thead><tr><th>Bloco</th>${C.map(([, r]) => `<th colspan="2">${esc(r)}</th>`).join('')}<th>Situação</th></tr><tr><th></th>${C.map(() => '<th class="n">Real</th><th class="n">Meta</th>').join('')}<th></th></tr></thead>
+        <tbody>${L.map(n => `<tr><td><button class="mp-lkt" data-mp-sel="${n.id}" style="color:var(--t1);font-weight:600">${esc(n.nome)}</button></td>${C.map(([k, , un]) => { const f = farol(n.num[k + '_real'], n.num[k + '_meta']); return `<td class="n" style="${f ? 'color:' + COR_F[f] + ';font-weight:700' : ''}">${fmt(n.num[k + '_real'], un)}</td><td class="n">${fmt(n.num[k + '_meta'], un)}</td>`; }).join('')}<td>${selo(farolNo(n))}</td></tr>`).join('')}
+        ${lr != null || lm != null ? `<tr class="tot"><td>Total de lucro dos blocos</td><td></td><td></td><td></td><td></td><td class="n">${fmt(lr, 'R$')}</td><td class="n">${fmt(lm, 'R$')}</td><td>${selo(farol(lr, lm))}</td></tr>` : ''}</tbody></table></div>` : '<div class="mp-vz">Nenhum bloco tem número ainda.</div>'}
+      ${vendaveis.length ? `<div class="mp-vz" style="margin-top:8px">Sem número: ${esc(vendaveis.map(n => n.nome).join(', '))}. ${S.D.pode_editar ? 'Preencha em “Editar mapa”, tocando no bloco.' : ''}</div>` : ''}</div>`; }
 
   // telas do menu, para ligar um bloco à tela onde ele é preenchido
   let _telas = null;
@@ -50,6 +73,7 @@
       return `<g class="mp-n${n.id === sel ? ' sel' : ''}${viz && !viz.has(n.id) ? ' off' : ''}${S.edit ? ' ed' : ''}" data-mp-no="${n.id}" transform="translate(${n.x},${n.y})" tabindex="0" role="button" aria-label="${esc(n.nome)}">
         <rect x="${-d.w / 2}" y="${-d.h / 2}" width="${d.w}" height="${d.h}" rx="10" style="stroke:${cor};${cheio ? 'fill:' + cor : ''}"${n.origem === 'ia' ? ' stroke-dasharray="7 4"' : ''}/>
         ${ls.map((t, i) => `<text class="mp-nm${cheio ? ' ch' : ''}" y="${y0 + i * 15}" text-anchor="middle">${esc(t)}</text>`).join('')}
+        ${farolNo(n) ? `<circle class="mp-fr" cx="${-d.w / 2 + 4}" cy="${-d.h / 2 + 4}" r="7" style="fill:${COR_F[farolNo(n)]}"><title>${NOME_F[farolNo(n)]}</title></circle>` : ''}
         ${n.tela && !S.edit ? `<g class="mp-ir" data-mp-ir="${n.tela}" role="link" aria-label="Abrir a tela ${esc(rotuloTela(n.tela))}"><title>Abrir: ${esc(rotuloTela(n.tela))}</title><circle cx="${d.w / 2 - 4}" cy="${-d.h / 2 + 4}" r="11" style="fill:${cor}"/><text x="${d.w / 2 - 4}" y="${-d.h / 2 + 8.5}" text-anchor="middle">↗</text></g>` : ''}</g>`; }).join('');
     return `<svg id="mpSvg" viewBox="0 0 ${F.larg} ${F.alt}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Mapa estratégico da Atlantyx">
       <defs><marker id="mpSeta" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mp-ms"/></marker><marker id="mpSetaOn" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mp-ms on"/></marker>${defs}</defs>
@@ -63,6 +87,7 @@
     const nome = Object.fromEntries(m.nos.map(x => [x.id, x.nome])), ent = m.ligacoes.filter(l => l.de === n.id), rec = m.ligacoes.filter(l => l.para === n.id), cor = (T[n.tipo] || {}).cor || '#475569';
     if (!S.edit) return `<div class="mp-pn"><div class="mp-pt"><span class="mp-tp" style="border-color:${cor};color:${cor}">${esc((T[n.tipo] || {}).nome || '')}</span><b>${esc(n.nome)}</b>${n.origem === 'ia' ? '<span class="mp-tp" style="border-style:dashed">sugerido pela IA</span>' : ''}</div>${n.nota ? `<p class="mp-nt">${esc(n.nota)}</p>` : ''}${n.fonte ? `<p class="mp-nt"><a href="${esc(n.fonte)}" target="_blank" rel="noopener noreferrer">Ver a fonte</a></p>` : ''}
       ${n.tela ? `<button class="btn btn-p mp-abrir" data-mp-ir="${n.tela}">↗ Abrir: ${esc(rotuloTela(n.tela))}</button>` : '<div class="mp-vz">Este bloco ainda não tem tela ligada.</div>'}
+      ${temNum(n) ? tabelaNum(n.num) : ['produto', 'servico', 'oferta', 'motor'].includes(n.tipo) ? '<div class="mp-vz" style="margin-bottom:10px">Sem ticket médio, margem e lucro cadastrados para este bloco.</div>' : ''}
       <div class="mp-2"><div><h4>Entrega para (${ent.length})</h4>${ent.map(l => `<button class="mp-lk" data-mp-sel="${l.para}"><b>${esc(nome[l.para])}</b><span>${esc(l.texto)}</span></button>`).join('') || '<div class="mp-vz">Nada. O que este bloco devolve para o resto?</div>'}</div>
         <div><h4>Recebe de (${rec.length})</h4>${rec.map(l => `<button class="mp-lk" data-mp-sel="${l.de}"><b>${esc(nome[l.de])}</b><span>${esc(l.texto)}</span></button>`).join('') || '<div class="mp-vz">Nada. De onde este bloco vem?</div>'}</div></div></div>`;
     const ops = [...telas()].map(([id, r]) => `<option value="${id}"${n.tela === id ? ' selected' : ''}>${esc(r)}</option>`).join('');
@@ -71,6 +96,7 @@
         <label>Tipo<select data-mp-c="tipo">${Object.entries(T).map(([k, v]) => `<option value="${k}"${n.tipo === k ? ' selected' : ''}>${esc(v.nome)}</option>`).join('')}</select></label>
         <label>Tela que abre com um clique<select data-mp-c="tela"><option value="">Nenhuma</option>${n.tela && !telas().has(n.tela) ? `<option value="${n.tela}" selected>${esc(n.tela)}</option>` : ''}${ops}</select></label>
         <label class="mp-lg">Nota<input data-mp-c="nota" value="${esc(n.nota)}" maxlength="240"></label></div>
+      <h4>Ticket médio, margem e lucro deste bloco</h4><div class="mp-nm6">${CAMPOS().map(([k, r, un]) => ['real', 'meta'].map(q => `<label>${esc(r)} · ${q === 'real' ? 'real' : 'meta'} (${un})<input data-mp-num="${k}_${q}" inputmode="decimal" value="${esc((n.num || {})[k + '_' + q] ?? '')}" placeholder="${un === '%' ? 'ex.: 35' : 'ex.: 120000'}"></label>`).join('')).join('')}</div>
       <h4>Ligações deste bloco</h4>${ent.map(l => lin(l, l.para, 'entrega para')).join('')}${rec.map(l => lin(l, l.de, 'recebe de')).join('') || (ent.length ? '' : '<div class="mp-vz">Sem ligações.</div>')}
       <div class="mp-bts"><button class="btn" data-mp-a="ligar">+ Ligação a partir daqui</button><button class="btn" style="color:var(--red)" data-mp-a="apagar">🗑 Apagar bloco</button></div></div>`;
   }
@@ -104,10 +130,11 @@
       <div class="mp-top"><div><h3>Mapa estratégico</h3><p>Como cada parte da Atlantyx alimenta a outra, em uma folha. ${m.nos.length} blocos e ${m.ligacoes.length} ligações${D.inicial && !S.edit ? ' · desenho inicial, ainda não revisado por você' : D.mapa.salvo_em ? ' · salvo em ' + new Date(D.mapa.salvo_em).toLocaleDateString('pt-BR') : ''}.</p></div>
         <div class="mp-acoes">${S.edit ? `<button class="btn" data-mp-a="novo">+ Bloco</button><button class="btn" data-mp-a="ligar">+ Ligação</button>${cat.length ? `<select class="mp-cat" data-mp-cat="1" aria-label="Adicionar produto do catálogo"><option value="">+ Do catálogo de produtos…</option>${cat.map((c, i) => `<option value="${i}">${esc(c.nome)}</option>`).join('')}</select>` : ''}<button class="btn btn-p" data-mp-a="salvar"${S.salvando ? ' disabled' : ''}>${S.salvando ? 'Salvando…' : 'Salvar mapa'}</button><button class="btn" data-mp-a="cancelar">Cancelar</button>`
           : `<button class="btn" data-mp-a="zoom">${S.amplo ? 'Ajustar à tela' : 'Ampliar'}</button>${D.pode_editar ? '<button class="btn btn-p" data-mp-a="editar">✏️ Editar mapa</button>' : ''}`}</div></div>
+      ${faixaEmpresa()}
       ${(D.faltam || []).length && D.pode_editar && !(S.edit && S.trouxe) ? `<div class="mp-av"><span>O desenho ganhou ${D.faltam.length} bloco(s) que não estão no seu mapa salvo: ${esc(D.faltam.join(', '))}.</span><button class="btn" data-mp-a="trazer">Trazer para o meu mapa</button></div>` : ''}
       <div class="mp-leg" role="group" aria-label="Mostrar ou esconder por tipo">${Object.entries(T).filter(([k]) => m.nos.some(n => n.tipo === k)).map(([k, v]) => `<button data-mp-tipo="${k}" aria-pressed="${!S.ocultos.has(k)}" class="${S.ocultos.has(k) ? 'off' : ''}" title="${S.ocultos.has(k) ? 'Mostrar' : 'Esconder'} ${esc(v.nome)}"><i style="border-color:${v.cor};${k === 'nucleo' ? 'background:' + v.cor : ''}"></i>${esc(v.nome)} <b>${m.nos.filter(n => n.tipo === k).length}</b></button>`).join('')}</div>
       <div class="mp-rol${S.amplo ? ' amplo' : ''}" id="mpRol">${svg()}</div>${S.amplo ? '<div class="mp-dica">Arraste para os lados para ver a folha inteira.</div>' : ''}
-      ${formLigacao()}${painel()}
+      ${formLigacao()}${painel()}${quadro()}
       ${lac.length && !S.edit ? `<div class="mp-lac"><button class="mp-lacb" data-mp-a="lac" aria-expanded="${S.lac}">${S.lac ? '▾' : '▸'} Pontos soltos do desenho (${lac.length})</button>${S.lac ? `<ul>${lac.map(x => `<li>${x.id ? `<button class="mp-lkt" data-mp-sel="${x.id}">${esc(x.texto)}</button>` : esc(x.texto)}</li>`).join('')}</ul>` : ''}</div>` : ''}
       ${S.edit ? `<div class="mp-rod"><button class="btn" data-mp-a="restaurar">Voltar ao desenho inicial</button></div>` : ''}
       ${ia()}</div>`;
@@ -138,6 +165,7 @@
   async function trazer() { entrarEdicao(); try { S.M = (await api('mapa_trazer', { mapa: S.M })).mapa; S.trouxe = true; S.sujo = true; nota('Blocos trazidos. Confira e toque em Salvar.'); } catch (e) { nota(e.message, 'error'); } desenhar(); }
   function acao(a) {
     if (a === 'ideias') return ideias();
+    if (a === 'empresa') return empresa();
     if (a === 'trazer') return trazer();
     if (a === 'recarregar') { S.erro = ''; return carregar(); }
     if (a === 'zoom') { S.amplo = !S.amplo; return desenhar(); }
@@ -170,6 +198,8 @@
   document.addEventListener('submit', e => { if (e.target && e.target.matches && e.target.matches('[data-mp-form]')) { e.preventDefault(); perguntar(($('mpPerg') || {}).value); } });
   document.addEventListener('change', e => { const t = e.target; if (!S.edit || !S.el || !S.el.contains(t)) return;
     if (t.dataset.mpCat) { const D = S.D, nrm = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), cat = (D.catalogo || []).filter(c => !mapa().nos.some(n => nrm(n.nome) === nrm(c.nome))); return addCatalogo(cat[+t.value]); }
+    if (t.dataset.mpNum) { const n = no(S.sel); if (!n) return; const cru = t.value.trim().replace(/[^0-9.,\-]/g, ''), bruto = cru.includes(',') ? cru.replace(/\./g, '').replace(',', '.') : /^-?\d{1,3}(\.\d{3})+$/.test(cru) ? cru.replace(/\./g, '') : cru, v = bruto === '' ? null : Number(bruto), k = t.dataset.mpNum; n.num = n.num || {};
+      if (v == null || !Number.isFinite(v)) delete n.num[k]; else n.num[k] = /^margem/.test(k) ? Math.round(Math.min(100, Math.max(-100, v)) * 10) / 10 : Math.round(v); if (!Object.keys(n.num).length) delete n.num; S.sujo = true; return setTimeout(() => { const f = document.activeElement; if (!(f && f.dataset && f.dataset.mpNum)) desenhar(); }, 0); }
     if (t.dataset.mpC) { const n = no(S.sel); if (!n) return; n[t.dataset.mpC] = t.value.slice(0, t.dataset.mpC === 'nota' ? 240 : 60); if (t.dataset.mpC === 'nome' && !n.nome.trim()) n.nome = 'Sem nome'; S.sujo = true; desenhar(); }
     if (t.dataset.mpLt) { const [de, para] = t.dataset.mpLt.split('>'); const l = S.M.ligacoes.find(x => x.de === de && x.para === para); if (l && t.value.trim()) { l.texto = t.value.trim().slice(0, 70); S.sujo = true; desenhar(); } } });
   // arrastar blocos (só em edição)
@@ -200,13 +230,18 @@
 .mp-av{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;border:1px solid var(--gold,#b45309);border-radius:10px;padding:9px 12px;margin:0 0 10px;font-size:12.5px}.mp-cat{font:inherit;font-size:12.5px;padding:0 10px;border-radius:8px;border:1px solid var(--bd);background:var(--bg2);color:var(--t1);min-height:36px;max-width:240px}
 .mp-id{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px}.mp-id span{font-size:12px;color:var(--t2);flex:1 1 240px}.mp-ids{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px;margin:0 0 12px}.mp-ids .mp-vz{grid-column:1/-1}
 .mp-i1{border:1px dashed var(--bd2,var(--bd));border-radius:10px;padding:11px 13px;background:var(--bg);display:flex;flex-direction:column;gap:6px}.mp-i1 b{font-size:13.5px}.mp-i1 p{font-size:12.5px;color:var(--t2);margin:0;flex:1}.mp-i1 small{font-size:11.5px;color:var(--t3)}.mp-i1 a,.mp-nt a{color:var(--ac,#0E7490)}.mp-i1 i{font-style:normal;font-size:11.5px;color:var(--green)}.mp-i1 .btn{align-self:flex-start}
+.mp-emp{border:1px solid var(--bd);border-radius:12px;background:var(--bg2);padding:12px 14px;margin:0 0 10px}.mp-eh{display:flex;gap:10px;justify-content:space-between;align-items:baseline;flex-wrap:wrap;margin-bottom:8px}.mp-eh b{font:800 13.5px var(--H)}
+.mp-ks{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}.mp-k{border:1px solid var(--bd);border-left:4px solid var(--bd);border-radius:10px;padding:10px 13px;background:var(--bg);display:flex;flex-direction:column;gap:2px}.mp-k small{font-size:11.5px;color:var(--t2)}.mp-k b{font:800 21px var(--H);font-variant-numeric:tabular-nums}.mp-k span{font-size:12px;color:var(--t2)}.mp-k i{font-style:normal;font-size:11px;color:var(--t3)}
+.mp-tb{border-collapse:collapse;width:100%;font-size:12.5px;margin:4px 0 12px}.mp-tb th{font:700 11px var(--H);color:var(--t2);text-align:left;padding:6px 8px;border-bottom:1px solid var(--bd)}.mp-tb td{padding:7px 8px;border-bottom:1px solid var(--bd)}.mp-tb .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.mp-tb .tot td{font-weight:800;border-bottom:0}.mp-rolx{overflow-x:auto}
+.mp-nm6{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px 12px;margin-bottom:6px}.mp-nm6 label{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--t2)}.mp-nm6 input{font:inherit;font-size:13px;padding:8px 10px;border-radius:8px;border:1px solid var(--bd2,var(--bd));background:var(--bg);color:var(--t1);min-height:38px;width:100%;margin:0;box-sizing:border-box;font-variant-numeric:tabular-nums}.mp-fr{stroke:var(--bg2);stroke-width:2}
 .mp-chips{display:flex;gap:8px;flex-wrap:wrap;margin:2px 0 10px}.mp-chips button{font:inherit;font-size:12.5px;padding:7px 12px;border-radius:20px;border:1px solid var(--bd);background:var(--bg);color:var(--t1);cursor:pointer;min-height:36px}.mp-chips button:hover{border-color:var(--ac,#0E7490)}
 .mp-form{display:flex;gap:8px;align-items:flex-end;margin-top:10px}.mp-form textarea{resize:vertical;flex:1}.mp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .mp :is(button,input,select,textarea):focus-visible{outline:2px solid var(--ac,#0E7490);outline-offset:2px}
 @media (max-width:760px){.mp-2{grid-template-columns:1fr}.mp-el{grid-template-columns:1fr auto}.mp-el span{grid-column:1/-1}.mp-form{flex-direction:column;align-items:stretch}.mp-s1{flex-direction:column;align-items:flex-start}}
 @media (prefers-reduced-motion:no-preference){.mp-l,.mp-n rect{transition:opacity .15s,stroke-width .15s}}`; document.head.appendChild(st); }
 
-  async function carregar() { try { S.D = await api('mapa_obter'); S.erro = ''; } catch (e) { S.erro = e.message; } desenhar(); }
+  async function empresa() { if (S.empCarregando) return; S.empCarregando = true; S.empErro = ''; S.emp = null; desenhar(); try { S.emp = await api('mapa_empresa'); } catch (e) { S.empErro = e.message; } S.empCarregando = false; desenhar(); }
+  async function carregar() { try { S.D = await api('mapa_obter'); S.erro = ''; } catch (e) { S.erro = e.message; } desenhar(); if (S.D && !S.emp && !S.empCarregando) empresa(); }
   function render(box) { S.el = box || S.el || $('estCorpo'); if (!S.el) return; desenhar(); if (!S.D) carregar(); }
   window.ESTMAPA = { render, perguntar, recarregar: carregar, _S: S };
 })();

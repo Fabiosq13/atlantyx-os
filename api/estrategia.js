@@ -603,7 +603,9 @@ const _ehFundador = req => !(req.sessao && !req.sessao.admin && !req.sessao.perf
 async function mapaObter(req) { const salvo = await kv(MAPA.K_MAPA); const mapa = MAPA.mapaOuPadrao(salvo);
   // v3.792: produtos do catálogo do Estúdio (para virar bloco com um toque) e quantos blocos do desenho inicial ainda não estão no mapa salvo
   let catalogo = []; try { catalogo = ((await kv('sim:produtos')) || []).filter(p => p && p.nome && p.status !== 'pausado').slice(0, 40).map(p => ({ nome: String(p.nome).substring(0, 60), tipo: p.tipo === 'projeto' ? 'servico' : 'produto' })); } catch (_) {}
-  return { mapa, lacunas: MAPA.lacunas(mapa), tipos: MAPA.TIPOS, folha: { larg: MAPA.LARG, alt: MAPA.ALT }, inicial: !salvo, pode_editar: _ehFundador(req), catalogo, faltam: salvo ? MAPA.faltantes(mapa).map(n => n.nome) : [] }; }
+  return { mapa, lacunas: MAPA.lacunas(mapa), tipos: MAPA.TIPOS, folha: { larg: MAPA.LARG, alt: MAPA.ALT }, inicial: !salvo, pode_editar: _ehFundador(req), catalogo, faltam: salvo ? MAPA.faltantes(mapa).map(n => n.nome) : [], quadro: MAPA.quadroNumeros(mapa), num_campos: MAPA.NUM_CAMPOS }; }
+// v3.793: ticket médio, margem e lucro da EMPRESA (real e meta), lidos do Placar — chamada separada para o desenho não esperar
+async function mapaEmpresa() { const ano = new Date().getFullYear(); const r = await chamar('placar', { action: 'status', params: { ano } }, 58000); return { empresa: MAPA.numerosEmpresa(r?.placar?.indicadores), ano, gerado_em: r?.placar?.gerado_em || null }; }
 async function mapaTrazer(b) { return { mapa: MAPA.mesclarPadrao(MAPA.mapaOuPadrao(b.mapa)) }; }
 // ideias de produtos e projetos que o mercado pratica com margem alta — com pesquisa na web; nada entra no mapa sem o fundador adicionar e salvar
 async function mapaIdeias(b) {
@@ -936,7 +938,7 @@ async function handler(req, res) {
       sim_propostas: () => (soFundador(req), EX.propostasListar({ kv })), sim_proposta_salvar: () => (soFundador(req), EX.propostaSalvar({ kv }, b, usuario)), sim_proposta_decidir: () => (soFundador(req), EX.propostaDecidir({ kv }, b, usuario)),
       sim_catalogo: () => (soFundador(req), EX.catalogoObter({ kv })), sim_catalogo_congelar: () => (soFundador(req), EX.catalogoCongelar({ kv }, b, usuario)), sim_catalogo_descongelar: () => (soFundador(req), EX.catalogoDescongelar({ kv }, b, usuario)), sim_esteira_salvar: () => (soFundador(req), EP.esteiraSalvar({ kv }, b, usuario)), sim_esteira_excluir: () => (soFundador(req), EP.esteiraExcluir({ kv }, b)), sim_esteira_previa: () => (soFundador(req), EP.esteiraPrevia({ kv }, b)), sim_calcular: () => (soFundador(req), EP.previa({ kv }, b)), sim_sementes: () => (soFundador(req), EP.carregarSementes({ kv }, usuario)),
       moat_tese_salvar: () => (soFundador(req), moatTeseSalvar({ kv }, b, usuario)),
-      mapa_obter: () => mapaObter(req), mapa_salvar: () => (soFundador(req), mapaSalvar(b, usuario, req)), mapa_restaurar: () => (soFundador(req), mapaRestaurar(req)), mapa_ia: () => mapaIA(b), mapa_trazer: () => (soFundador(req), mapaTrazer(b)), mapa_ideias: () => (soFundador(req), mapaIdeias(b)),   // v3.791
+      mapa_obter: () => mapaObter(req), mapa_salvar: () => (soFundador(req), mapaSalvar(b, usuario, req)), mapa_restaurar: () => (soFundador(req), mapaRestaurar(req)), mapa_ia: () => mapaIA(b), mapa_empresa: () => mapaEmpresa(), mapa_trazer: () => (soFundador(req), mapaTrazer(b)), mapa_ideias: () => (soFundador(req), mapaIdeias(b)),   // v3.791
       norte_plano: () => nortePlano(usuario), norte_obter: async () => ({ plano: await kv('norte:plano'), tem_proposito: !!(await kv('proposito')) }),
       sala_abrir: () => salaAbrir(b), sala_rodada: () => salaRodada(b), sala_sintese: () => salaSintese(b), sala_aprovar: () => salaAprovar(b, usuario), sala_acoes: () => salaAcoes(b),
       sala_obter: async () => ({ sessao: (await sql`SELECT * FROM est_sessoes WHERE id=${b.id}`)[0] || null }),

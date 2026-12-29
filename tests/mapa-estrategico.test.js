@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { numerosLimpos, farol, farolBloco, quadroNumeros, numerosEmpresa } from '../lib/mapa-estrategico.js';
 import { faltantes, mesclarPadrao, ideiasLimpas } from '../lib/mapa-estrategico.js';
 import { MAPA_PADRAO, TIPOS, LARG, ALT, mapaLimpo, mapaOuPadrao, vizinhos, lacunas, resumoTexto, respostaIA, aplicarSugestao, MAX_NOS } from '../lib/mapa-estrategico.js';
 
@@ -84,4 +85,30 @@ test('ideias de alta margem: só passa o que tem nome e ainda não está no mapa
   const novo = aplicarSugestao(m, { acao: 'ideia', ...l[0] }), n = novo.nos[novo.nos.length - 1];
   assert.equal(n.id, 'ia1'); assert.equal(n.origem, 'ia'); assert.equal(n.fonte, 'https://exemplo.com/estudo'); assert.match(n.nota, /Margem citada: 40% a 60%/); assert.ok(novo.ligacoes.some(x => x.de === 'ia1' && x.para === 'fab'));
   assert.equal(mapaLimpo(novo).nos.find(x => x.id === 'ia1').origem, 'ia'); assert.ok(!('origem' in mapaLimpo(novo).nos[0]));
+});
+
+test('números por bloco: aceita vírgula, descarta lixo, prende a margem em ±100 e sobrevive à limpeza do mapa', () => {
+  assert.deepEqual(numerosLimpos({ ticket_real: '56000', ticket_meta: 356000, margem_real: '18,5', margem_meta: 350, lucro_real: 'abc', lucro_meta: '', outro: 9 }), { ticket_real: 56000, ticket_meta: 356000, margem_real: 18.5, margem_meta: 100 });
+  assert.deepEqual(numerosLimpos(null), {}); assert.equal(numerosLimpos({ lucro_real: -1200.6 }).lucro_real, -1201);
+  const m = mapaLimpo({ nos: [{ id: 'a', nome: 'A', tipo: 'produto', num: { ticket_real: 10, hack: 1 } }, { id: 'b', nome: 'B', num: {} }], ligacoes: [] });
+  assert.deepEqual(m.nos[0].num, { ticket_real: 10 }); assert.ok(!('num' in m.nos[1])); assert.match(resumoTexto(m), /NÚMEROS: ticket médio real 10 \/ meta — R\$/);
+});
+
+test('farol: verde na meta, amarelo a partir de 80%, vermelho abaixo; o bloco fica com o pior dos três', () => {
+  assert.equal(farol(100, 100), 'verde'); assert.equal(farol(80, 100), 'amarelo'); assert.equal(farol(79, 100), 'vermelho'); assert.equal(farol(null, 100), null); assert.equal(farol(10, null), null); assert.equal(farol(-5, 0), 'vermelho'); assert.equal(farol(0, 0), 'verde');
+  assert.equal(farolBloco({ num: { ticket_real: 120, ticket_meta: 100, margem_real: 28, margem_meta: 35, lucro_real: 10, lucro_meta: 50 } }), 'vermelho');
+  assert.equal(farolBloco({ num: { ticket_real: 120, ticket_meta: 100, margem_real: 30, margem_meta: 35 } }), 'amarelo'); assert.equal(farolBloco({ num: { ticket_real: 1 } }), null); assert.equal(farolBloco({}), null);
+});
+
+test('quadro real × meta: só blocos com número, total de lucro e lista do que falta preencher', () => {
+  const m = mapaLimpo({ nos: [{ id: 'a', nome: 'Produto A', tipo: 'produto', num: { lucro_real: 100, lucro_meta: 200, margem_real: 40, margem_meta: 35 } }, { id: 'b', nome: 'Serviço B', tipo: 'servico', num: { lucro_real: 300, lucro_meta: 250 } }, { id: 'c', nome: 'Produto C', tipo: 'produto' }, { id: 'd', nome: 'Canal D', tipo: 'canal' }], ligacoes: [] });
+  const q = quadroNumeros(m); assert.deepEqual(q.linhas.map(l => l.id), ['a', 'b']); assert.equal(q.linhas[0].farol, 'vermelho'); assert.deepEqual(q.linhas[0].farois, { ticket: null, margem: 'verde', lucro: 'vermelho' });
+  assert.deepEqual(q.total, { lucro_real: 400, lucro_meta: 450, farol: 'amarelo' }); assert.deepEqual(q.sem_numero, ['Produto C']);
+  assert.deepEqual(quadroNumeros(mapaLimpo(MAPA_PADRAO)).linhas, []); assert.equal(quadroNumeros(mapaLimpo(MAPA_PADRAO)).total.lucro_real, null);
+});
+
+test('números da empresa vêm do Placar; o lucro é receita × margem, no real e na meta', () => {
+  const e = numerosEmpresa([{ id: 'ticket_medio', real: 56000, meta: 356000 }, { id: 'margem_liquida', real: 18, meta: 35 }, { id: 'receita_ano', real: 2850000, meta: 2850000 }]);
+  assert.deepEqual(e.ticket, { real: 56000, meta: 356000, farol: 'vermelho' }); assert.equal(e.margem.farol, 'vermelho'); assert.equal(e.lucro.real, 513000); assert.equal(e.lucro.meta, 997500); assert.equal(e.lucro.calculado, true); assert.equal(e.receita.farol, 'verde');
+  const v = numerosEmpresa([{ id: 'ticket_medio', real: null, meta: 10 }]); assert.equal(v.ticket.real, null); assert.equal(v.ticket.farol, null); assert.equal(v.lucro.real, null); assert.equal(numerosEmpresa(null).margem.meta, null);
 });
